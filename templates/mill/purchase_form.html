@@ -1,0 +1,113 @@
+{% extends "mill/base.html" %}{% load mill_tags %}
+{% block title %}{% if obj %}Edit {{ obj.number }}{% else %}New paddy inward{% endif %}{% endblock %}
+{% block topbar %}{% if obj %}Edit {{ obj.number }}{% else %}New inward{% endif %}{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><a class="crumb" href="{% if obj %}{{ obj.get_absolute_url }}{% else %}{% url 'purchases_list' %}{% endif %}">{% icon 'chevron-left' 16 %} {% if obj %}{{ obj.number }}{% else %}Paddy inward{% endif %}</a>
+    <h1>{% if obj %}Edit slip {{ obj.number }}{% else %}New paddy inward{% endif %}</h1>
+    <p>Enter the weighbridge readings — deductions and the farmer's amount are worked out for you.</p></div>
+</div>
+<form method="post" novalidate id="pform">{% csrf_token %}
+<div class="two-col">
+  <div class="card">
+    {% if form.non_field_errors %}<div class="form-errors">{{ form.non_field_errors|join:" " }}</div>{% endif %}
+    <div class="fieldset"><h3>Paddy from</h3>
+      <div class="form-grid">{% include "mill/_fields.html" with fields=form|pick:"date,source,farmer,cmr_allotment,variety,broker" %}</div>
+      <div class="new-box" id="new-farmer" {% if not form.show_new_farmer %}hidden{% endif %}>
+        <h4>New farmer: the name typed above is used</h4>
+        <div class="form-grid">{% include "mill/_fields.html" with fields=form|pick:"new_farmer_phone,new_farmer_village,new_farmer_father" %}</div>
+        <p class="small muted" style="margin-top:var(--space-2)">Bank details can be added later from the farmer's page. You'll get a reminder before the payment date.</p>
+      </div>
+    </div>
+    <div class="fieldset"><h3>Weighbridge &amp; quality</h3>
+      <div class="form-grid">{% include "mill/_fields.html" with fields=form|pick:"vehicle_no,weighbridge_slip,bags,gross_kg,tare_kg,awaiting_tare,moisture_pct,other_deduction_kg,quality_notes" %}</div>
+    </div>
+    <div class="fieldset" id="price-set"><h3>Price &amp; payment</h3>
+      <div class="form-grid">{% include "mill/_fields.html" with fields=form|pick:"rate_per_qtl,hamali_charged,other_charges,buffer_days" %}</div>
+      {% if not obj and has_gang %}<label class="field check" style="padding-top:var(--space-4)"><input type="checkbox" name="add_hamali" value="1" checked> Add unloading hamali for these bags to the labour book</label>{% endif %}
+    </div>
+  </div>
+
+  <aside class="calc" aria-live="polite">
+    <h2>Calculation</h2>
+    <dl>
+      <dt>Net weight</dt><dd><span id="c-net">0</span> kg</dd>
+      <dt>Gunny bags (<span id="c-bags">0</span> × {{ company.bag_weight_kg|floatformat:"-3" }} kg)</dt><dd class="minus">− <span id="c-bagkg">0</span> kg</dd>
+      <dt>Moisture above {{ company.moisture_standard|floatformat:"-2" }}%</dt><dd class="minus">− <span id="c-moist">0</span> kg</dd>
+      <dt>Other deduction</dt><dd class="minus">− <span id="c-other">0</span> kg</dd>
+      <dt class="total">Final weight</dt><dd class="total"><span id="c-qtl">0</span> qtl</dd>
+    </dl>
+    <dl id="c-money" style="margin-top:var(--space-4)">
+      <dt>Value at ₹<span id="c-rate">0</span>/qtl</dt><dd>₹<span id="c-gross">0</span></dd>
+      <dt>Hamali &amp; other cuts</dt><dd class="minus">− ₹<span id="c-cuts">0</span></dd>
+      <dt class="total">Pay farmer</dt><dd class="total">₹<span id="c-pay">0</span></dd>
+      <dt>Payment due</dt><dd id="c-due">—</dd>
+    </dl>
+    <p class="small" id="c-wait" hidden style="margin-top:var(--space-3);color:var(--orange-text);font-weight:600">Waiting for the empty weight. Save now, and after unloading open the slip and enter the empty weight. Amounts are worked out then.</p>
+    <p class="small muted" id="c-cmr" hidden style="margin-top:var(--space-3)">Govt CMR paddy is not paid for by the mill — it is counted against the allotment.</p>
+    <div style="display:grid;gap:var(--space-2);margin-top:var(--space-5)">
+      <button class="btn btn-primary btn-lg" type="submit" name="print" value="1">{% icon 'printer' 18 %} Save &amp; Print Slip</button>
+      <button class="btn" type="submit">Save</button>
+    </div>
+  </aside>
+</div>
+</form>
+{% endblock %}
+{% block scripts %}
+{{ rates|json_script:"rates" }}{{ commissions|json_script:"commissions" }}
+<script>
+(() => {
+  const rates = JSON.parse(document.getElementById('rates').textContent);
+  const BAG = {{ company.bag_weight_kg|stringformat:"s" }}, STD = {{ company.moisture_standard|stringformat:"s" }};
+  const $ = id => document.getElementById(id), val = n => parseFloat((document.getElementsByName(n)[0] || {}).value) || 0;
+  const f = (n, d = 2) => n.toLocaleString('en-IN', {minimumFractionDigits: d, maximumFractionDigits: d});
+  const src = document.getElementsByName('source')[0];
+  function toggle() {
+    const cmr = src.value === 'CMR';
+    ['farmer', 'broker'].forEach(n => $('f-' + n).hidden = cmr);
+    $('f-cmr_allotment').hidden = !cmr;
+    $('price-set').hidden = cmr; $('c-money').hidden = cmr; $('c-cmr').hidden = !cmr;
+  }
+  const waitBox = document.getElementsByName('awaiting_tare')[0], tare = document.getElementsByName('tare_kg')[0];
+  function calc() {
+    const waiting = waitBox && waitBox.checked && !parseFloat(tare.value);
+    $('c-wait').hidden = !waiting;
+    document.querySelector('.calc dl').style.opacity = waiting ? .35 : 1;
+    const net = Math.max(val('gross_kg') - val('tare_kg'), 0), bags = val('bags');
+    const bagkg = bags * BAG, after = Math.max(net - bagkg, 0);
+    const moist = after * Math.max(val('moisture_pct') - STD, 0) / 100, other = val('other_deduction_kg');
+    const fin = Math.max(after - moist - other, 0), rate = val('rate_per_qtl');
+    const gross = fin / 100 * rate, cuts = val('hamali_charged') + val('other_charges');
+    $('c-net').textContent = f(net); $('c-bags').textContent = bags; $('c-bagkg').textContent = f(bagkg);
+    $('c-moist').textContent = f(moist); $('c-other').textContent = f(other); $('c-qtl').textContent = f(fin / 100, 3);
+    $('c-rate').textContent = f(rate, 0); $('c-gross').textContent = f(gross); $('c-cuts').textContent = f(cuts);
+    $('c-pay').textContent = f(gross - cuts);
+    const d = document.getElementsByName('date')[0].value, days = val('buffer_days');
+    if (d) { const due = new Date(d); due.setDate(due.getDate() + days);
+      $('c-due').textContent = due.toLocaleDateString('en-IN', {day: 'numeric', month: 'short', year: 'numeric'}); }
+  }
+  // Suggest the latest rate for the variety. It follows variety changes until staff type their own rate.
+  const rateBox = document.getElementsByName('rate_per_qtl')[0];
+  let rateAuto = !parseFloat(rateBox.value);
+  rateBox.addEventListener('input', () => { rateAuto = false; });
+  document.getElementsByName('variety')[0].addEventListener('change', e => {
+    if ((rateAuto || !parseFloat(rateBox.value)) && rates[e.target.value]) { rateBox.value = rates[e.target.value]; rateAuto = true; calc(); }
+  });
+  src.addEventListener('change', () => { toggle(); calc(); });
+  // Typing an empty weight un-ticks "weigh later"; ticking it clears the empty weight.
+  tare.addEventListener('input', () => { if (parseFloat(tare.value)) waitBox.checked = false; });
+  waitBox.addEventListener('change', () => { if (waitBox.checked) { tare.value = ''; } calc(); });
+  // Farmer search: a known farmer fills in the variety they usually bring; a new one opens the short form.
+  const farmerBox = document.querySelector('#f-farmer .lookup'), newBox = $('new-farmer');
+  farmerBox.addEventListener('lookup:select', e => {
+    newBox.hidden = true;
+    const v = document.getElementsByName('variety')[0];
+    if (e.detail.variety && !v.value) { v.value = e.detail.variety; v.dispatchEvent(new Event('change')); }
+  });
+  farmerBox.addEventListener('lookup:new', () => { newBox.hidden = false; document.getElementsByName('new_farmer_phone')[0].focus(); });
+  farmerBox.addEventListener('lookup:clear', () => { newBox.hidden = true; });
+  document.getElementById('pform').addEventListener('input', calc);
+  toggle(); calc();
+})();
+</script>
+{% endblock %}

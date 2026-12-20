@@ -1,0 +1,26 @@
+{% extends "owner/base.html" %}{% load mill_tags %}
+{% block title %}Money{% endblock %}
+{% block content %}
+<header class="o-head"><div><h1>Money</h1><p>డబ్బు — ఇవ్వాల్సింది, రావాల్సింది</p></div></header>
+<div class="tiles">
+  <div class="tile"><span class="tile-label">To pay farmers<span class="te">రైతులకు ఇవ్వాలి</span></span><div class="tile-value">₹{{ to_pay|short }}</div><div class="tile-note">Paid ₹{{ paid_month|short }} this month</div></div>
+  <div class="tile"><span class="tile-label">To collect<span class="te">రావాల్సింది</span></span><div class="tile-value">₹{{ to_collect|short }}</div><div class="tile-note">Got ₹{{ received_month|short }} this month</div></div>
+</div>
+
+<h2 class="o-section">FARMERS — LATE · గడువు దాటింది</h2>
+<div class="list">{% for p, bal in pay_overdue %}
+  <div class="row"><span class="dot red"></span><div class="row-main"><div class="row-title">{{ p.farmer.name }}</div><div class="row-sub">{{ p.farmer.village }} · {{ p.final_qtl|qtl }} qtl · due {{ p.due_date|date:"j M" }}</div></div><div class="row-end">₹{{ bal|inr0 }}</div></div>
+{% empty %}<div class="empty-row">No late payments.</div>{% endfor %}</div>
+
+<h2 class="o-section">FARMERS — THIS WEEK · ఈ వారం</h2>
+<div class="list">{% for p, bal in pay_week %}
+  <div class="row"><span class="dot orange"></span><div class="row-main"><div class="row-title">{{ p.farmer.name }}</div><div class="row-sub">{{ p.farmer.village }} · due {{ p.due_date|date:"D j M" }}</div></div><div class="row-end">₹{{ bal|inr0 }}</div></div>
+{% empty %}<div class="empty-row">Nothing due this week.</div>{% endfor %}
+{% if pay_later %}<div class="row"><span class="dot blue"></span><div class="row-main"><div class="row-title">Later</div><div class="row-sub">Still inside the buffer period</div></div><div class="row-end">₹{{ pay_later|inr0 }}</div></div>{% endif %}
+</div>
+
+<h2 class="o-section">BUYERS · కొనుగోలుదారులు</h2>
+<div class="list">{% for sl, bal in collect %}
+  <div class="row"><span class="dot {% if sl.is_overdue %}red{% else %}blue{% endif %}"></span><div class="row-main"><div class="row-title">{{ sl.buyer.name }}</div><div class="row-sub">Invoice {{ sl.number }} · {{ sl.date|date:"j M" }} · {% if sl.is_overdue %}late since {{ sl.due_date|date:"j M" }}{% else %}due {{ sl.due_date|date:"j M" }}{% endif %}</div></div><div class="row-end">₹{{ bal|inr0 }}</div></div>
+{% empty %}<div class="empty-row">Every buyer has paid.</div>{% endfor %}</div>
+{% endblock %}

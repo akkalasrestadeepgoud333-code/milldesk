@@ -1,0 +1,43 @@
+{% extends "mill/base.html" %}{% load mill_tags %}
+{% block title %}Pay {{ farmer.name }}{% endblock %}{% block topbar %}Pay farmer{% endblock %}
+{% block content %}
+<div class="page-head"><div>
+  <a class="crumb" href="{{ farmer.get_absolute_url }}">{% icon 'chevron-left' 16 %} {{ farmer.name }}</a>
+  <h1>Pay {{ farmer.name }}</h1>
+  <p>One payment for the ticked slips. It is applied to the oldest slip first. ₹{{ all_total|inr }} pending in all.</p>
+</div></div>
+<form method="post" novalidate id="payform">{% csrf_token %}
+<div class="two-col">
+  <div class="card card-flush">
+    {% if form.non_field_errors %}<div class="form-errors" style="margin:var(--space-4)">{{ form.non_field_errors|join:" " }}</div>{% endif %}
+    <table class="data">
+      <thead><tr><th></th><th>Slip</th><th>Date</th><th class="num">Qtl</th><th>Due</th><th class="money">Pending</th></tr></thead>
+      <tbody>{% for p, bal in dues %}<tr>
+        <td><input type="checkbox" name="slip" value="{{ p.pk }}" data-bal="{{ bal }}" aria-label="Pay slip {{ p.number }}" {% if p.pk|stringformat:"s" in ticked %}checked{% endif %}></td>
+        <td><a href="{{ p.get_absolute_url }}">{{ p.number }}</a></td><td>{{ p.date|date:"j M" }}</td><td class="num">{{ p.final_qtl }}</td>
+        <td>{% if p.is_overdue %}<span class="badge badge-red">{{ p.due_date|date:"j M" }}</span>{% else %}{{ p.due_date|date:"j M" }}{% endif %}</td>
+        <td class="money">₹{{ bal|inr }}</td></tr>{% endfor %}</tbody>
+      <tfoot><tr><td colspan="5">Ticked</td><td class="money"><strong>₹<span id="ticked">{{ chosen_total|inr }}</span></strong></td></tr></tfoot>
+    </table>
+  </div>
+  <aside class="calc">
+    <h2>Payment</h2>
+    {% if farmer.bank_ready %}<p class="small" style="margin-bottom:var(--space-4)"><strong>{{ farmer.account_holder|default:farmer.name }}</strong><br>{{ farmer.bank_name }} · A/c {{ farmer.account_no }}<br>IFSC {{ farmer.ifsc }}</p>
+    {% else %}<p class="small" style="color:var(--orange-text);font-weight:600;margin-bottom:var(--space-4)">No bank details. <a href="{% url 'farmers_edit' farmer.pk %}">Add them</a>, or pay by cash or cheque.</p>{% endif %}
+    <div class="form-grid" style="grid-template-columns:1fr">{% include "mill/_fields.html" with fields=form|pick:"date,amount,mode,reference,paid_from,notes" %}</div>
+    <button class="btn btn-primary btn-lg" type="submit" style="width:100%;margin-top:var(--space-5)">{% icon 'check' 18 %} Record Payment</button>
+  </aside>
+</div>
+</form>
+{% endblock %}
+{% block scripts %}<script>
+(() => {
+  const boxes = [...document.querySelectorAll('input[name=slip]')], amt = document.getElementsByName('amount')[0];
+  const out = document.getElementById('ticked');
+  const sum = () => boxes.filter(b => b.checked).reduce((a, b) => a + parseFloat(b.dataset.bal), 0);
+  boxes.forEach(b => b.addEventListener('change', () => {
+    const t = sum(); out.textContent = t.toLocaleString('en-IN', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+    amt.value = t.toFixed(2);
+  }));
+})();
+</script>{% endblock %}

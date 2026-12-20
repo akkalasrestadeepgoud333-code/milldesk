@@ -1,0 +1,32 @@
+{% extends "mill/base.html" %}{% load mill_tags %}
+{% block title %}Reminders{% endblock %}{% block topbar %}Reminders{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><h1>Reminders</h1><p>Payments due, govt quality checks waiting, services and documents. Red means late, orange means due within {{ company.reminder_window_days }} days.</p></div>
+</div>
+<div class="grid two-col">
+  <div>
+  {% for group, items in groups.items %}
+    <section class="card card-flush" style="margin-bottom:var(--space-5)">
+      <div class="card-head"><h2>{{ group }}</h2><span class="muted small">{{ items|length }}</span></div>
+      <ul class="alerts" style="margin-top:var(--space-3)">
+        {% for r in items %}
+        <li class="alert"><span class="dot {{ r.level }}"></span>
+          <div class="alert-body"><div class="alert-title"><a href="{{ r.url }}">{{ r.title }}</a></div><div class="alert-detail">{{ r.detail }}</div></div>
+          {% if r.whatsapp %}<a class="btn btn-wa" href="{{ r.whatsapp }}" target="_blank" rel="noopener">{% icon 'message' 16 %} WhatsApp</a>{% endif %}
+        </li>
+        {% endfor %}
+      </ul>
+    </section>
+  {% empty %}
+    <div class="card empty"><strong>Nothing needs attention</strong>When a payment, quality check or service is due it will show here.</div>
+  {% endfor %}
+  </div>
+  <form class="calc" method="post" action="{% url 'reminder_new' %}">{% csrf_token %}
+    <h2>Add your own reminder</h2>
+    <div class="form-grid" style="grid-template-columns:1fr">{% include "mill/_fields.html" with fields=form %}</div>
+    <button class="btn btn-primary" style="width:100%;margin-top:var(--space-4)" type="submit">Add Reminder</button>
+    <p class="small muted" style="margin-top:var(--space-3)">WhatsApp buttons open WhatsApp with the message already written in {% if company.whatsapp_language == 'te' %}Telugu{% else %}English{% endif %} — just press send. No SMS charges.</p>
+  </form>
+</div>
+{% endblock %}

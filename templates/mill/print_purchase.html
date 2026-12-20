@@ -1,0 +1,44 @@
+{% load static mill_tags %}<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Slip {{ p.number }}</title>
+<link rel="stylesheet" href="{% static 'css/print.css' %}"></head>
+<body class="a5">
+<div class="toolbar no-print"><a href="{{ p.get_absolute_url }}">← Back</a>{% for m in messages %}<span class="toolbar-msg">{{ m }}</span>{% endfor %}<button onclick="print()">Print</button></div>
+{% for copy in copies %}
+<section class="slip">
+  <header class="slip-head">
+    <div><div class="co">{{ company.name }}</div><div class="addr">{{ company.address|linebreaksbr }}{% if company.phone %}<br>Ph: {{ company.phone }}{% endif %}</div></div>
+    <div class="right"><div class="doc">PADDY PURCHASE SLIP</div><div class="copy">{{ copy }}</div></div>
+  </header>
+  <table class="meta">
+    <tr><th>Slip No.</th><td><b>{{ p.number }}</b></td><th>Date</th><td>{{ p.date|date:"d-M-Y" }}</td></tr>
+    {% if p.farmer %}
+    <tr><th>Farmer</th><td><b>{{ p.farmer.name }}</b>{% if p.farmer.father_name %} S/o {{ p.farmer.father_name }}{% endif %}</td><th>Code</th><td>{{ p.farmer.code }}</td></tr>
+    <tr><th>Village</th><td>{{ p.farmer.village }}{% if p.farmer.mandal %}, {{ p.farmer.mandal }}{% endif %}</td><th>Phone</th><td>{{ p.farmer.phone }}</td></tr>
+    {% else %}
+    <tr><th>Govt CMR</th><td colspan="3">{{ p.cmr_allotment }}</td></tr>
+    {% endif %}
+    <tr><th>Variety</th><td>{{ p.variety }}</td><th>Vehicle</th><td>{{ p.vehicle_no|default:"—" }}</td></tr>
+  </table>
+  <table class="lines">
+    <tr><td>Gross weight</td><td class="r">{{ p.gross_kg|inr }} kg</td></tr>
+    <tr><td>Less: Tare</td><td class="r">{{ p.tare_kg|inr }} kg</td></tr>
+    <tr><td>Net weight</td><td class="r">{{ p.net_weight_kg|inr }} kg</td></tr>
+    <tr><td>Less: Gunny ({{ p.bags }} bags × {{ company.bag_weight_kg|floatformat:"-3" }} kg)</td><td class="r">{{ p.bag_deduction_kg|inr }} kg</td></tr>
+    <tr><td>Less: Moisture {{ p.moisture_pct }}% (std {{ company.moisture_standard|floatformat:"-2" }}%)</td><td class="r">{{ p.moisture_deduction_kg|inr }} kg</td></tr>
+    {% if p.other_deduction_kg %}<tr><td>Less: Other</td><td class="r">{{ p.other_deduction_kg|inr }} kg</td></tr>{% endif %}
+    <tr class="tot"><td>Final weight</td><td class="r">{{ p.final_weight_kg|inr }} kg = {{ p.final_qtl|qtl }} Qtl</td></tr>
+    {% if p.source == 'PRIVATE' %}
+    <tr><td>Amount @ ₹{{ p.rate_per_qtl|inr }} / Qtl</td><td class="r">₹ {{ p.gross_amount|inr }}</td></tr>
+    {% if p.hamali_charged %}<tr><td>Less: Hamali</td><td class="r">₹ {{ p.hamali_charged|inr }}</td></tr>{% endif %}
+    {% if p.other_charges %}<tr><td>Less: Other cuts</td><td class="r">₹ {{ p.other_charges|inr }}</td></tr>{% endif %}
+    <tr class="tot"><td>Net payable</td><td class="r">₹ {{ p.net_payable|inr }}</td></tr>
+    {% endif %}
+  </table>
+  {% if p.source == 'PRIVATE' %}
+  <p class="words">{{ p.net_payable|words }}</p>
+  <p class="due">Payment will be credited on or after <b>{{ p.due_date|date:"d-M-Y" }}</b>{% if p.farmer.account_no %} to A/c ****{{ p.farmer.account_no|slice:"-4:" }} ({{ p.farmer.bank_name }}){% endif %}.</p>
+  {% endif %}
+  <footer class="sign"><span>Farmer's signature</span><span>for {{ company.name }}<br><br>Authorised Signatory</span></footer>
+</section>
+{% endfor %}
+</body></html>

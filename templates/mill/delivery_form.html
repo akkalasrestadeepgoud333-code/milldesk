@@ -1,0 +1,31 @@
+{% extends "mill/base.html" %}{% load mill_tags %}
+{% block title %}{% if obj %}Lot {{ obj.lot_no }}{% else %}Send lot{% endif %}{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><a class="crumb" href="{{ a.get_absolute_url }}">{% icon 'chevron-left' 16 %} {{ a.order_no }}</a>
+    <h1>{% if obj %}Lot {{ obj.lot_no }}{% else %}Send a lot for quality check{% endif %}</h1>
+    <p>{% if obj %}Record what FCI / Civil Supplies decided. Rejected rice comes back into your stock automatically.{% else %}Record the truck when it leaves. Come back and record the result when the depot tells you.{% endif %}</p></div>
+  {% if obj and is_manager %}<a class="btn btn-plain" href="{% url 'deliveries_delete' obj.pk %}" style="color:var(--red-text)">{% icon 'trash' 16 %} Delete</a>{% endif %}
+</div>
+<form method="post" class="card" novalidate>{% csrf_token %}
+  {% if form.non_field_errors %}<div class="form-errors">{{ form.non_field_errors|join:" " }}</div>{% endif %}
+  <div class="fieldset"><h3>Lot sent</h3>
+    <div class="form-grid">{% include "mill/_fields.html" with fields=form|pick:"lot_no,sent_on,depot,vehicle_no,product,bags,qty_qtl,frk_blended,redelivery_of" %}</div></div>
+  <div class="fieldset"><h3>Quality check result</h3>
+    <div class="form-grid">{% include "mill/_fields.html" with fields=form|pick:"status,result_on,ack_no,accepted_qtl,moisture_pct,broken_pct,damaged_pct,value_cut,rejection_reason" %}</div>
+    <p class="small muted" style="margin-top:var(--space-3)">Govt TPDS norms for KMS 2026-27: broken rice up to 10% (raw) or 5% (boiled); FRK must be blended in the prescribed ratio.</p></div>
+  <div class="form-actions"><a class="btn" href="{{ a.get_absolute_url }}">Cancel</a><button class="btn btn-primary" type="submit">{% icon 'check' 16 %} Save</button></div>
+</form>
+{% endblock %}
+{% block scripts %}<script>
+(() => {
+  const st = document.getElementsByName('status')[0];
+  const show = () => { const v = st.value;
+    document.getElementById('f-rejection_reason').hidden = v !== 'REJECTED';
+    document.getElementById('f-value_cut').hidden = v !== 'CUT';
+    document.getElementById('f-accepted_qtl').hidden = !['ACCEPTED', 'CUT'].includes(v);
+    document.getElementById('f-ack_no').hidden = !['ACCEPTED', 'CUT'].includes(v);
+  };
+  st.addEventListener('change', show); show();
+})();
+</script>{% endblock %}

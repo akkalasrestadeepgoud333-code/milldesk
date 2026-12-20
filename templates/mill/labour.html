@@ -1,0 +1,28 @@
+{% extends "mill/base.html" %}{% load mill_tags %}
+{% block title %}Labour{% endblock %}{% block topbar %}Labour{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><h1>Labour</h1><p>Hamali for unloading and loading, daily wages, and what each person is still owed.</p></div>
+  <div class="actions"><a class="btn" href="{% url 'labourers_new' %}">{% icon 'plus' 16 %} Add Labourer</a>
+    <a class="btn" href="{% url 'labour_pay' %}">{% icon 'wallet' 16 %} Pay</a>
+    <a class="btn btn-primary" href="{% url 'work_new' %}">{% icon 'plus' 16 %} Record Work</a></div>
+</div>
+<div class="stats">
+  <div class="stat"><div class="stat-label">Last 7 days</div><div class="stat-value">₹{{ week_total|inr0 }}</div><div class="stat-note">{{ week_bags|default:0 }} bags handled</div></div>
+  <div class="stat"><div class="stat-label">Owed to labour now</div><div class="stat-value">₹{{ owed|inr0 }}</div></div>
+</div>
+<div class="grid grid-2">
+  <section class="card card-flush"><div class="card-head"><h2>People</h2><a class="btn btn-plain" href="{% url 'labourers_list' %}">All</a></div>
+    {% if labourers %}<div class="table-wrap" style="margin-top:var(--space-2)"><table class="data">
+      <thead><tr><th>Name</th><th>Pay</th><th class="money">Owed</th><th></th></tr></thead>
+      <tbody>{% for l in labourers %}<tr class="link" data-href="{{ l.get_absolute_url }}"><td><a class="row-link" href="{{ l.get_absolute_url }}">{{ l.name }}</a><div class="small muted">{{ l.gang }}</div></td>
+        <td>₹{{ l.rate|inr0 }} {% if l.pay_type == 'HAMALI' %}/bag{% elif l.pay_type == 'DAILY' %}/day{% else %}/month{% endif %}</td>
+        <td class="money">₹{{ l.balance|inr0 }}</td><td class="r"><a class="btn btn-tinted" href="{% url 'labour_pay' %}?labourer={{ l.pk }}">Pay</a></td></tr>{% endfor %}</tbody>
+    </table></div>{% else %}<div class="empty"><strong>No labourers yet</strong>Add a hamali gang or worker to start.</div>{% endif %}</section>
+  <section class="card card-flush"><div class="card-head"><h2>Recent work</h2><a class="btn btn-plain" href="{% url 'labour-work_list' %}">All</a></div>
+    {% if works %}<div class="table-wrap" style="margin-top:var(--space-2)"><table class="data"><tbody>
+      {% for w in works %}<tr><td>{{ w.date|date:"j M" }}</td><td>{{ w.labourer.name }}<div class="small muted">{{ w.get_work_display }}{% if w.purchase %} · {{ w.purchase.number }}{% endif %}{% if w.sale %} · Inv {{ w.sale.number }}{% endif %}</div></td>
+        <td class="r">{% if w.bags %}{{ w.bags }} bags{% else %}{{ w.days }} d{% endif %}</td><td class="money">₹{{ w.amount|inr0 }}</td></tr>{% endfor %}
+    </tbody></table></div>{% else %}<div class="empty">No work recorded yet.</div>{% endif %}</section>
+</div>
+{% endblock %}

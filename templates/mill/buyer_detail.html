@@ -1,0 +1,25 @@
+{% extends "mill/base.html" %}{% load mill_tags %}
+{% block title %}{{ buyer.name }}{% endblock %}{% block topbar %}{{ buyer.name }}{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><a class="crumb" href="{% url 'buyers_list' %}">{% icon 'chevron-left' 16 %} Buyers</a>
+    <h1>{{ buyer.name }}</h1><p>{{ buyer.get_kind_display }}{% if buyer.city %} · {{ buyer.city }}{% endif %}{% if buyer.gstin %} · GSTIN {{ buyer.gstin }}{% endif %}</p></div>
+  <div class="actions"><a class="btn" href="{% url 'buyers_edit' buyer.pk %}">{% icon 'pencil' 16 %} Edit</a>
+    <a class="btn btn-primary" href="{% url 'sales_new' %}?buyer={{ buyer.pk }}">{% icon 'receipt' 16 %} New Invoice</a></div>
+</div>
+<div class="stats">
+  <div class="stat"><div class="stat-label">Total billed</div><div class="stat-value">₹{{ billed|short }}</div></div>
+  <div class="stat"><div class="stat-label">Received</div><div class="stat-value">₹{{ received|short }}</div></div>
+  <div class="stat"><div class="stat-label">Balance due</div><div class="stat-value">₹{{ balance|inr }}</div>{% if buyer.opening_balance %}<div class="stat-note">incl. opening ₹{{ buyer.opening_balance|inr }}</div>{% endif %}</div>
+</div>
+<section class="card card-flush"><div class="card-head"><h2>Invoices</h2></div>
+  {% if sales %}<div class="table-wrap" style="margin-top:var(--space-2)"><table class="data">
+    <thead><tr><th>No.</th><th>Date</th><th class="qtl">Qtl</th><th class="money">Amount</th><th>Due</th><th>Status</th></tr></thead>
+    <tbody>{% for sl in sales %}<tr class="link" data-href="{{ sl.get_absolute_url }}"><td><a class="row-link" href="{{ sl.get_absolute_url }}">{{ sl.number }}</a></td><td>{{ sl.date|date:"j M Y" }}</td><td class="qtl">{{ sl.total_qtl|qtl }}</td><td class="money">₹{{ sl.grand_total|inr }}</td><td>{{ sl.due_date|date:"j M" }}</td><td>{% badge sl.status %}</td></tr>{% endfor %}</tbody>
+  </table></div>{% else %}<div class="empty">No invoices yet.</div>{% endif %}</section>
+<section class="card" style="margin-top:var(--space-5)"><div class="card-head"><h2>Contact</h2></div>
+  <div class="kv"><div><span>Contact person</span><strong>{{ buyer.contact_person|default:"—" }}</strong></div>
+  <div><span>Phone</span><strong>{{ buyer.phone|default:"—" }}</strong></div>
+  <div><span>Address</span><strong>{{ buyer.address|linebreaksbr|default:"—" }}</strong></div>
+  <div><span>State</span><strong>{{ buyer.state_name }} ({{ buyer.state_code }})</strong></div></div></section>
+{% endblock %}

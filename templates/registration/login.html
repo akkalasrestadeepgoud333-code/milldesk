@@ -1,0 +1,26 @@
+{% load static mill_tags %}<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Log In · MillDesk</title>
+<link rel="stylesheet" href="{% static 'css/tokens.css' %}"><link rel="stylesheet" href="{% static 'css/app.css' %}">
+</head>
+<body>
+<main class="auth">
+  <form class="auth-card" method="post">{% csrf_token %}
+    <span class="brand-mark" style="width:48px;height:48px;border-radius:var(--radius-md)">{% icon 'wheat' 28 %}</span>
+    <h1>Log in to MillDesk</h1>
+    <p class="muted">Use the login ID your manager gave you.</p>
+    {% if form.errors %}<div class="form-errors" style="margin-top:var(--space-4)">The login ID or password is wrong. Check Caps Lock and try again.</div>{% endif %}
+    <div style="margin-top:var(--space-5)">
+      <div class="field"><label for="id_username">Login ID</label>
+        <input id="id_username" name="username" autocomplete="username" autocapitalize="none" required autofocus value="{{ form.username.value|default:'' }}"></div>
+      <div class="field"><label for="id_password">Password</label>
+        <input id="id_password" type="password" name="password" autocomplete="current-password" required></div>
+    </div>
+    <input type="hidden" name="next" value="{{ next }}">
+    <button class="btn btn-primary btn-lg" type="submit" style="width:100%;margin-top:var(--space-6)">Log In</button>
+  </form>
+</main>
+</body>
+</html>

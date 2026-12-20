@@ -1,0 +1,69 @@
+{% extends "mill/base.html" %}{% load mill_tags %}
+{% block title %}Profit & reports{% endblock %}{% block topbar %}Profit & reports{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><h1>Profit &amp; reports</h1><p>{{ start|date:"j M Y" }} – {{ end|date:"j M Y" }}</p></div>
+  <form class="actions" method="get">
+    <input type="date" name="from" value="{{ start|date:'Y-m-d' }}" aria-label="From" style="width:auto">
+    <input type="date" name="to" value="{{ end|date:'Y-m-d' }}" aria-label="To" style="width:auto">
+    <button class="btn btn-primary" type="submit">Show</button>
+    <button class="btn" type="button" onclick="print()">{% icon 'printer' 16 %} Print</button>
+  </form>
+</div>
+<div class="stats">
+  <div class="stat"><div class="stat-label">Income</div><div class="stat-value">₹{{ pnl.total_income|short }}</div></div>
+  <div class="stat"><div class="stat-label">Costs</div><div class="stat-value">₹{{ pnl.total_cost|short }}</div></div>
+  <div class="stat"><div class="stat-label">{% if pnl.profit < 0 %}Loss{% else %}Profit{% endif %}</div><div class="stat-value" style="color:{% if pnl.profit < 0 %}var(--red-text){% else %}var(--green-text){% endif %}">₹{{ pnl.profit|inr0 }}</div></div>
+  <div class="stat"><div class="stat-label">Paddy in / rice &amp; by-products out</div><div class="stat-value" style="font-size:1.375rem">{{ purchase_qtl|qtl }} / {{ sale_qtl|qtl }}</div><div class="stat-note">quintals</div></div>
+</div>
+
+<div class="grid grid-2">
+  <section class="card card-flush"><div class="card-head"><h2>Profit &amp; loss</h2></div>
+    <div class="table-wrap" style="margin-top:var(--space-2)"><table class="data">
+      <thead><tr><th>Income</th><th class="money">₹</th></tr></thead>
+      <tbody>{% for k, v in pnl.income.items %}<tr><td>{{ k }}</td><td class="money">{{ v|inr }}</td></tr>{% empty %}<tr><td colspan="2" class="muted">No sales in this period</td></tr>{% endfor %}
+        <tr><td><strong>Total income</strong></td><td class="money"><strong>{{ pnl.total_income|inr }}</strong></td></tr></tbody>
+      <thead><tr><th>Costs</th><th class="money">₹</th></tr></thead>
+      <tbody>{% for k, v in pnl.costs.items %}<tr><td>{{ k }}</td><td class="money">{{ v|inr }}</td></tr>{% empty %}<tr><td colspan="2" class="muted">No costs in this period</td></tr>{% endfor %}
+        <tr><td><strong>Total costs</strong></td><td class="money"><strong>{{ pnl.total_cost|inr }}</strong></td></tr></tbody>
+      <tfoot><tr><td>{% if pnl.profit < 0 %}Net loss{% else %}Net profit{% endif %}</td><td class="money" style="color:{% if pnl.profit < 0 %}var(--red-text){% else %}var(--green-text){% endif %}">{{ pnl.profit|inr }}</td></tr></tfoot>
+    </table></div>
+    <p class="small muted" style="padding:0 var(--space-5) var(--space-5)">{{ pnl.note }} Paddy is counted when it is bought, sales when they are invoiced.</p>
+  </section>
+
+  <section class="card card-flush"><div class="card-head"><h2>Milling yield by variety</h2></div>
+    {% if by_variety %}<div class="table-wrap" style="margin-top:var(--space-2)"><table class="data">
+      <thead><tr><th>Variety</th><th class="qtl">Paddy</th><th class="r">Rice</th><th class="r">Broken</th><th class="r">Bran</th><th class="r">Husk</th></tr></thead>
+      <tbody>{% for name, r in by_variety.items %}<tr><td>{{ name }}<div class="small muted">{{ r.batches }} batch{{ r.batches|pluralize:"es" }}</div></td><td class="qtl">{{ r.paddy|qtl }}</td>
+        <td class="r">{{ r.rice_pct }}%</td><td class="r">{{ r.broken_pct }}%</td><td class="r">{{ r.bran_pct }}%</td><td class="r">{{ r.husk_pct }}%</td></tr>{% endfor %}</tbody>
+    </table></div>{% else %}<div class="empty">No milling in this period.</div>{% endif %}
+  </section>
+</div>
+
+<section class="card" style="margin-top:var(--space-5)">
+  <div class="card-head"><h2>Last 12 months</h2>
+    <div class="legend"><span><i style="background:var(--accent)"></i>Sales</span><span><i style="background:var(--gray-3)"></i>Paddy bought</span></div></div>
+  <div class="bars" style="--n:{{ trend|length }}" role="img" aria-label="Sales and paddy purchases by month">
+    {% for t in trend %}<div class="bar-col">
+      <div class="bar-pair"><span class="bar sales" style="height:{{ t.sales_pct }}%" title="Sales ₹{{ t.sales|inr0 }}"></span><span class="bar buys" style="height:{{ t.purchases_pct }}%" title="Paddy ₹{{ t.purchases|inr0 }}"></span></div>
+      <span class="bar-label">{{ t.month|date:"M" }}</span></div>{% endfor %}
+  </div>
+  <div class="table-wrap" style="margin-top:var(--space-4)"><table class="data">
+    <thead><tr><th>Month</th>{% for t in trend %}<th class="money">{{ t.month|date:"M y" }}</th>{% endfor %}</tr></thead>
+    <tbody><tr><td>Sales</td>{% for t in trend %}<td class="money">{{ t.sales|short }}</td>{% endfor %}</tr>
+      <tr><td>Paddy</td>{% for t in trend %}<td class="money">{{ t.purchases|short }}</td>{% endfor %}</tr></tbody>
+  </table></div>
+</section>
+
+<section class="card" style="margin-top:var(--space-5)">
+  <div class="card-head"><h2>Download data</h2></div>
+  <div class="actions">
+    <a class="btn" href="{% url 'purchases_list' %}?from={{ start|date:'Y-m-d' }}&to={{ end|date:'Y-m-d' }}&export=csv">{% icon 'download' 16 %} Paddy inward</a>
+    <a class="btn" href="{% url 'sales_list' %}?from={{ start|date:'Y-m-d' }}&to={{ end|date:'Y-m-d' }}&export=csv">{% icon 'download' 16 %} Sales</a>
+    <a class="btn" href="{% url 'payments_list' %}?from={{ start|date:'Y-m-d' }}&to={{ end|date:'Y-m-d' }}&export=csv">{% icon 'download' 16 %} Farmer payments</a>
+    <a class="btn" href="{% url 'expenses_list' %}?from={{ start|date:'Y-m-d' }}&to={{ end|date:'Y-m-d' }}&export=csv">{% icon 'download' 16 %} Expenses</a>
+    <a class="btn" href="{% url 'milling_list' %}?from={{ start|date:'Y-m-d' }}&to={{ end|date:'Y-m-d' }}&export=csv">{% icon 'download' 16 %} Milling</a>
+  </div>
+  <p class="small muted" style="margin-top:var(--space-3)">Files open in Excel. Give them to your accountant for GST returns and audit.</p>
+</section>
+{% endblock %}

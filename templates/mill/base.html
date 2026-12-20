@@ -1,0 +1,107 @@
+{% load static mill_tags %}<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1a7f45">
+<title>{% block title %}MillDesk{% endblock %} · {{ company.name|title }}</title>
+<link rel="stylesheet" href="{% static 'css/tokens.css' %}">
+<link rel="stylesheet" href="{% static 'css/app.css' %}">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%231a7f45'/%3E%3Cpath d='M9 23 21 11M11 16l2-2 2 2-2 2zM15 12l2-2 2 2-2 2z' stroke='white' stroke-width='2' fill='none' stroke-linecap='round'/%3E%3C/svg%3E">
+{% block head %}{% endblock %}
+</head>
+<body>
+<div class="shell" id="shell">
+  <div class="scrim" data-nav-close></div>
+  <nav class="sidebar" aria-label="Main">
+    <a class="brand" href="{% url 'dashboard' %}">
+      <span class="brand-mark">{% icon 'wheat' 22 %}</span>
+      <span><span class="brand-name">{{ company.name|title }}</span><br><span class="brand-sub">MillDesk</span></span>
+    </a>
+    <form class="side-search" action="{% url 'search' %}" method="get" role="search">
+      <input type="search" name="q" value="{{ request.GET.q|default:'' }}" placeholder="Search farmer, phone, slip, truck…"
+             aria-label="Search farmers, buyers, slips, invoices and trucks" accesskey="k">
+    </form>
+    <div class="nav">
+      <a href="{% url 'dashboard' %}" {% current '/dashboard/' %}>{% icon 'home' 18 %} Dashboard</a>
+      <a href="{% url 'reminders' %}" {% current '/reminders/' %}>{% icon 'bell' 18 %} Reminders
+        {% with n=reminder_count %}{% if n %}<span class="count" aria-label="{{ n }} urgent">{{ n }}</span>{% endif %}{% endwith %}</a>
+      <a href="{% url 'daybook' %}" {% current '/daybook/' %}>{% icon 'file' 18 %} Day book</a>
+
+      <div class="nav-label">Paddy</div>
+      <a href="{% url 'purchases_list' %}" {% current '/purchases/' %}>{% icon 'truck' 18 %} Paddy inward</a>
+      <a href="{% url 'farmers_list' %}" {% current '/farmers/' %}>{% icon 'users' 18 %} Farmers</a>
+      <a href="{% url 'payment_run' %}" {% current '/payments/' %}>{% icon 'wallet' 18 %} Farmer payments</a>
+      <a href="{% url 'milling_list' %}" {% current '/milling/' %}>{% icon 'factory' 18 %} Milling</a>
+
+      <div class="nav-label">Govt CMR</div>
+      <a href="{% url 'cmr_list' %}" {% current '/cmr/' %}>{% icon 'shield' 18 %} Allotments</a>
+      <a href="{% url 'deliveries_list' %}" {% current '/deliveries/' %}>{% icon 'check' 18 %} Quality checks</a>
+
+      <div class="nav-label">Sales &amp; stock</div>
+      <a href="{% url 'sales_list' %}" {% current '/sales/' %}>{% icon 'receipt' 18 %} Invoices</a>
+      <a href="{% url 'buyers_list' %}" {% current '/buyers/' %}>{% icon 'store' 18 %} Buyers</a>
+      <a href="{% url 'stock' %}" {% current '/stock/' %}>{% icon 'boxes' 18 %} Stock</a>
+
+      <div class="nav-label">Mill</div>
+      <a href="{% url 'labour' %}" {% current '/labour/' '/labourers/' %}>{% icon 'hard-hat' 18 %} Labour</a>
+      <a href="{% url 'expenses_list' %}" {% current '/expenses/' %}>{% icon 'banknote' 18 %} Expenses</a>
+      <a href="{% url 'maintenance' %}" {% current '/maintenance/' '/machines/' %}>{% icon 'wrench' 18 %} Maintenance</a>
+      <a href="{% url 'documents_list' %}" {% current '/documents/' %}>{% icon 'file' 18 %} Documents</a>
+
+      {% if is_manager %}
+      <div class="nav-label">Manager</div>
+      <a href="{% url 'reports' %}" {% current '/reports/' %}>{% icon 'chart' 18 %} Profit &amp; reports</a>
+      <a href="/database/">{% icon 'database' 18 %} Database</a>
+      <a href="{% url 'owner_home' %}">{% icon 'home' 18 %} Owner app</a>
+      <a href="{% url 'settings' %}" {% current '/settings/' '/varieties/' '/products/' '/brokers/' %}>{% icon 'settings' 18 %} Settings</a>
+      {% endif %}
+    </div>
+    <div class="sidebar-foot">
+      <div class="user-line">
+        <span><strong>{{ user.first_name|default:user.username }}</strong><br><span class="muted">{{ role }}</span></span>
+        <form method="post" action="{% url 'logout' %}">{% csrf_token %}
+          <button class="btn btn-plain" type="submit">{% icon 'log-out' 16 %} Log Out</button></form>
+      </div>
+    </div>
+  </nav>
+
+  <div>
+    <header class="topbar">
+      <button class="btn btn-icon" type="button" data-nav-open aria-label="Open menu">{% icon 'menu' 22 %}</button>
+      <span class="topbar-title">{% block topbar %}{{ company.name|title }}{% endblock %}</span>
+    </header>
+    <main class="main" id="main">
+      {% if messages %}<div class="messages" role="status">
+        {% for m in messages %}<div class="msg {{ m.tags }}">{% if m.tags == 'error' or m.tags == 'warning' %}{% icon 'alert' 18 %}{% else %}{% icon 'check' 18 %}{% endif %}<span>{{ m }}</span></div>{% endfor %}
+      </div>{% endif %}
+      {% if whatsapp_after %}
+        <div class="messages"><div class="msg">{% icon 'message' 18 %}<span style="flex:1">Let the farmer know the money is sent.</span>
+          <a class="btn btn-wa" href="{{ whatsapp_after }}" target="_blank" rel="noopener">Send WhatsApp</a></div></div>
+      {% endif %}
+      {% block content %}{% endblock %}
+    </main>
+  </div>
+</div>
+<script>
+  const shell = document.getElementById('shell');
+  document.querySelector('[data-nav-open]')?.addEventListener('click', () => shell.classList.add('nav-open'));
+  document.querySelector('[data-nav-close]')?.addEventListener('click', () => shell.classList.remove('nav-open'));
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') shell.classList.remove('nav-open'); });
+  // Whole table rows open their record, but links/buttons inside keep working.
+  document.querySelectorAll('tr[data-href]').forEach(tr => tr.addEventListener('click', e => {
+    if (!e.target.closest('a,button,input,select')) location.href = tr.dataset.href;
+  }));
+</script>
+<script src="{% static 'js/lookup.js' %}"></script>
+<script>
+  // Press "/" anywhere to jump to search (like most web apps).
+  document.addEventListener('keydown', e => {
+    if (e.key === '/' && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) {
+      e.preventDefault(); const s = document.querySelector('.side-search input'); shell.classList.add('nav-open'); s.focus();
+    }
+  });
+</script>
+{% block scripts %}{% endblock %}
+</body>
+</html>

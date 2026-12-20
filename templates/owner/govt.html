@@ -1,0 +1,25 @@
+{% extends "owner/base.html" %}{% load mill_tags %}
+{% block title %}Govt CMR{% endblock %}
+{% block content %}
+<header class="o-head"><div><h1>Govt CMR</h1><p>ప్రభుత్వ మిల్లింగ్ — నాణ్యత పరీక్ష</p></div></header>
+{% for a in allotments %}
+<div class="tile wide" style="margin-bottom:var(--space-3)">
+  <span class="tile-label">{{ a.order_no }} · {{ a.season }}<span class="te">{{ a.agency }}</span></span>
+  <div class="tile-value">{{ a.rice_accepted_qtl|qtl }} <small>of {{ a.rice_due_qtl|qtl }} qtl accepted</small></div>
+  <div class="progress"><span style="width:{{ a.progress_pct }}%"></span></div>
+  <div class="tile-note">{{ a.rice_balance_qtl|qtl }} qtl still to give{% if a.delivery_due %} · deadline {{ a.delivery_due|date:"j M Y" }}{% endif %}</div>
+</div>
+{% empty %}<div class="list"><div class="empty-row">No govt allotments this season.</div></div>{% endfor %}
+
+<h2 class="o-section">WAITING FOR QUALITY CHECK · పరీక్షలో ఉన్నవి</h2>
+<div class="list">{% for d in waiting %}
+  <div class="row"><span class="dot {% if d.days_waiting > 7 %}red{% else %}blue{% endif %}"></span><div class="row-main"><div class="row-title">Lot {{ d.lot_no }} · {{ d.qty_qtl|qtl }} qtl</div><div class="row-sub">{{ d.depot }} · sent {{ d.sent_on|date:"j M" }}</div></div><div class="row-end">{{ d.days_waiting }}<small>days</small></div></div>
+{% empty %}<div class="empty-row">No lots waiting.</div>{% endfor %}</div>
+
+<h2 class="o-section">RECENT RESULTS · ఫలితాలు</h2>
+<div class="list">{% for d in recent %}
+  <div class="row"><span class="dot {% if d.status == 'REJECTED' %}red{% elif d.status == 'CUT' %}orange{% else %}green{% endif %}"></span>
+    <div class="row-main"><div class="row-title">Lot {{ d.lot_no }} · {{ d.get_status_display }}</div><div class="row-sub">{% if d.status == 'REJECTED' %}{{ d.rejection_reason }}{% else %}ACK {{ d.ack_no }} · {{ d.result_on|date:"j M" }}{% endif %}</div></div>
+    <div class="row-end">{{ d.qty_qtl|qtl }}<small>qtl</small></div></div>
+{% empty %}<div class="empty-row">No results yet.</div>{% endfor %}</div>
+{% endblock %}

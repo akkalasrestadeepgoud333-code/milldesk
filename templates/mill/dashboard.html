@@ -1,0 +1,106 @@
+{% extends "mill/base.html" %}{% load mill_tags %}
+{% block title %}Dashboard{% endblock %}{% block topbar %}Dashboard{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><h1>Good {% now "G" as hr %}{% if hr|add:0 < 12 %}morning{% elif hr|add:0 < 17 %}afternoon{% else %}evening{% endif %}, {{ user.first_name|default:user.username }}</h1>
+    <p>{{ h.today|date:"l, j F Y" }}</p></div>
+  <div class="actions">
+    <a class="btn btn-tinted" href="{% url 'sales_new' %}">{% icon 'receipt' 16 %} New Invoice</a>
+    <a class="btn btn-primary" href="{% url 'purchases_new' %}">{% icon 'plus' 16 %} New Inward</a>
+  </div>
+</div>
+
+<div class="stats">
+  <a class="stat" href="{% url 'purchases_list' %}?from={{ h.today|date:'Y-m-d' }}">
+    <div class="stat-label">{% icon 'truck' 14 %} Paddy in today</div>
+    <div class="stat-value">{{ h.paddy_in_today_qtl|qtl }} <span class="small muted">qtl</span></div>
+    <div class="stat-note">{{ h.trucks_today }} truck{{ h.trucks_today|pluralize }}</div></a>
+  <a class="stat" href="{% url 'payment_run' %}">
+    <div class="stat-label">{% icon 'wallet' 14 %} To pay farmers</div>
+    <div class="stat-value">₹{{ h.to_pay_total|short }}</div>
+    <div class="stat-note {% if h.to_pay_overdue %}bad{% endif %}">{% if h.to_pay_overdue %}₹{{ h.to_pay_overdue|short }} overdue{% else %}{{ h.to_pay_count }} slip{{ h.to_pay_count|pluralize }}, none overdue{% endif %}</div></a>
+  <a class="stat" href="{% url 'sales_list' %}?status=DUE">
+    <div class="stat-label">{% icon 'receipt' 14 %} To collect from buyers</div>
+    <div class="stat-value">₹{{ h.to_collect_total|short }}</div>
+    <div class="stat-note {% if h.to_collect_overdue %}bad{% endif %}">{% if h.to_collect_overdue %}₹{{ h.to_collect_overdue|short }} overdue{% else %}{{ h.to_collect_count }} invoice{{ h.to_collect_count|pluralize }}{% endif %}</div></a>
+  <a class="stat" href="{% url 'stock' %}">
+    <div class="stat-label">{% icon 'boxes' 14 %} Stock</div>
+    <div class="stat-value">{{ h.rice_stock_qtl|qtl }} <span class="small muted">qtl rice</span></div>
+    <div class="stat-note">{{ h.paddy_stock_qtl|qtl }} qtl paddy{% if h.held_qtl %} · {{ h.held_qtl|qtl }} held{% endif %}</div></a>
+  <a class="stat" href="{% url 'cmr_list' %}">
+    <div class="stat-label">{% icon 'shield' 14 %} Govt CMR rice due</div>
+    <div class="stat-value">{{ h.cmr_due|qtl }} <span class="small muted">qtl</span></div>
+    <div class="stat-note {% if h.cmr_rejected %}bad{% endif %}">{{ h.cmr_inspection }} lot{{ h.cmr_inspection|pluralize }} in inspection{% if h.cmr_rejected %} · {{ h.cmr_rejected }} rejected{% endif %}</div></a>
+  {% if is_manager %}
+  <a class="stat" href="{% url 'reports' %}">
+    <div class="stat-label">{% icon 'chart' 14 %} Profit this month</div>
+    <div class="stat-value" {% if h.profit_month < 0 %}style="color:var(--red-text)"{% endif %}>₹{{ h.profit_month|short }}</div>
+    <div class="stat-note">Sales ₹{{ h.sales_month|short }} this month</div></a>
+  {% endif %}
+</div>
+
+{% if waiting %}<section class="card" style="margin-bottom:var(--space-5)">
+  <div class="card-head"><h2>Trucks waiting for empty weight</h2></div>
+  <table class="data"><tbody>{% for p in waiting %}<tr>
+    <td><strong>{{ p.vehicle_no|default:p.number }}</strong><div class="small muted">{{ p.number }} · {% if p.farmer %}{{ p.farmer.name }}{% else %}Govt CMR{% endif %} · {{ p.variety }} · {{ p.bags }} bags</div></td>
+    <td class="num">Loaded {{ p.gross_kg|floatformat:"0" }} kg</td>
+    <td class="num"><a class="btn btn-primary btn-sm" href="{% url 'purchases_edit' p.pk %}">Enter Empty Weight</a></td></tr>{% endfor %}</tbody></table>
+</section>{% endif %}
+<div class="grid grid-2">
+  <section class="card card-flush">
+    <div class="card-head"><h2>Needs attention</h2><a class="btn btn-plain" href="{% url 'reminders' %}">All {{ reminder_total }} {% icon 'chevron-right' 14 %}</a></div>
+    {% if reminders %}
+    <ul class="alerts" style="margin-top:var(--space-3)">
+      {% for r in reminders %}
+      <li class="alert"><span class="dot {{ r.level }}" aria-label="{{ r.level }}"></span>
+        <div class="alert-body"><div class="alert-title"><a href="{{ r.url }}">{{ r.title }}</a></div><div class="alert-detail">{{ r.detail }}</div></div>
+        {% if r.whatsapp %}<a class="btn btn-tinted" href="{{ r.whatsapp }}" target="_blank" rel="noopener" aria-label="WhatsApp">{% icon 'message' 16 %}</a>{% endif %}
+      </li>
+      {% endfor %}
+    </ul>
+    {% else %}<div class="empty"><strong>All clear</strong>No payments, quality checks or services are due.</div>{% endif %}
+  </section>
+
+  <section class="card card-flush">
+    <div class="card-head"><h2>Stock now</h2><a class="btn btn-plain" href="{% url 'stock' %}">Details {% icon 'chevron-right' 14 %}</a></div>
+    {% if h.stock %}
+    <div class="table-wrap" style="margin-top:var(--space-2)"><table class="data">
+      <thead><tr><th>Product</th><th class="qtl">In stock</th><th class="qtl">Held</th><th class="qtl">Available</th></tr></thead>
+      <tbody>{% for r in h.stock %}<tr><td>{{ r.product }}{% if r.low %} <span class="badge badge-orange">Low</span>{% endif %}</td>
+        <td class="qtl">{{ r.balance|qtl }}</td><td class="qtl">{{ r.held|qtl|default:"—" }}</td><td class="qtl"><strong>{{ r.available|qtl }}</strong></td></tr>{% endfor %}</tbody>
+    </table></div>
+    {% else %}<div class="empty"><strong>No stock yet</strong>Stock appears after the first milling batch, or add opening stock.</div>{% endif %}
+  </section>
+
+  <section class="card card-flush">
+    <div class="card-head"><h2>Latest inward</h2><a class="btn btn-plain" href="{% url 'purchases_list' %}">All {% icon 'chevron-right' 14 %}</a></div>
+    {% if recent_in %}<div class="table-wrap" style="margin-top:var(--space-2)"><table class="data"><tbody>
+      {% for p in recent_in %}<tr class="link" data-href="{{ p.get_absolute_url }}">
+        <td><a class="row-link" href="{{ p.get_absolute_url }}">{{ p.number }}</a><div class="small muted">{{ p.date|date:"d M" }} · {{ p.variety }}</div></td>
+        <td>{% if p.farmer %}{{ p.farmer.name }}{% else %}CMR {{ p.cmr_allotment.order_no }}{% endif %}</td>
+        <td class="qtl">{{ p.final_qtl|qtl }} qtl</td><td class="r">{% badge p.status %}</td></tr>{% endfor %}
+    </tbody></table></div>{% else %}<div class="empty"><strong>No paddy yet</strong>Record the first truck with “New Inward”.</div>{% endif %}
+  </section>
+
+  <section class="card card-flush">
+    <div class="card-head"><h2>Latest invoices</h2><a class="btn btn-plain" href="{% url 'sales_list' %}">All {% icon 'chevron-right' 14 %}</a></div>
+    {% if recent_sales %}<div class="table-wrap" style="margin-top:var(--space-2)"><table class="data"><tbody>
+      {% for sl in recent_sales %}<tr class="link" data-href="{{ sl.get_absolute_url }}">
+        <td><a class="row-link" href="{{ sl.get_absolute_url }}">No. {{ sl.number }}</a><div class="small muted">{{ sl.date|date:"d M" }}</div></td>
+        <td>{{ sl.buyer.name }}</td><td class="money">₹{{ sl.grand_total|inr }}</td><td class="r">{% badge sl.status %}</td></tr>{% endfor %}
+    </tbody></table></div>{% else %}<div class="empty"><strong>No invoices yet</strong></div>{% endif %}
+  </section>
+</div>
+
+{% if trend %}
+<section class="card" style="margin-top:var(--space-5)">
+  <div class="card-head"><h2>Last 6 months</h2>
+    <div class="legend"><span><i style="background:var(--accent)"></i>Sales</span><span><i style="background:var(--gray-3)"></i>Paddy bought</span></div></div>
+  <div class="bars" style="--n:{{ trend|length }}" role="img" aria-label="Sales and paddy purchases by month">
+    {% for t in trend %}<div class="bar-col">
+      <div class="bar-pair"><span class="bar sales" style="height:{{ t.sales_pct }}%" title="Sales ₹{{ t.sales|inr0 }}"></span><span class="bar buys" style="height:{{ t.purchases_pct }}%" title="Paddy ₹{{ t.purchases|inr0 }}"></span></div>
+      <span class="bar-label">{{ t.month|date:"M" }}</span></div>{% endfor %}
+  </div>
+</section>
+{% endif %}
+{% endblock %}

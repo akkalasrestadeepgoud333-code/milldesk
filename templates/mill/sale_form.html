@@ -1,0 +1,137 @@
+{% extends "mill/base.html" %}{% load mill_tags %}
+{% block title %}{% if obj %}Edit invoice {{ obj.number }}{% else %}New invoice{% endif %}{% endblock %}
+{% block topbar %}{% if obj %}Invoice {{ obj.number }}{% else %}New invoice{% endif %}{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><a class="crumb" href="{% if obj %}{{ obj.get_absolute_url }}{% else %}{% url 'sales_list' %}{% endif %}">{% icon 'chevron-left' 16 %} Invoices</a>
+    <h1>{% if obj %}Edit invoice {{ obj.number }}{% else %}New invoice{% endif %}</h1>
+    <p>Loose rice is a Bill of Supply (no GST). If any item has GST, it prints as a Tax Invoice.</p></div>
+</div>
+<form method="post" novalidate id="sform">{% csrf_token %}
+<div class="two-col">
+  <div>
+    <div class="card">
+      {% if form.non_field_errors %}<div class="form-errors">{{ form.non_field_errors|join:" " }}</div>{% endif %}
+      <div class="fieldset"><h3>Buyer</h3>
+        <div class="form-grid">{% include "mill/_fields.html" with fields=form|pick:"date,buyer,sale_type,payment_terms,buyer_order_no" %}</div>
+        <div class="new-box" id="new-buyer" {% if not form.show_new_buyer %}hidden{% endif %}>
+          <h4>New buyer: the name typed above is used</h4>
+          <div class="form-grid">{% include "mill/_fields.html" with fields=form|pick:"new_buyer_city,new_buyer_phone,new_buyer_gstin" %}</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card card-flush line-items" style="margin-top:var(--space-5)">
+      <div class="card-head"><h2>Items</h2><button class="btn btn-tinted" type="button" id="add-row">{% icon 'plus' 16 %} Add Item</button></div>
+      {{ formset.management_form }}
+      {% if formset.non_form_errors %}<div class="form-errors" style="margin:var(--space-3) var(--space-5) 0">{{ formset.non_form_errors|join:" " }}</div>{% endif %}
+      <div class="table-wrap" style="margin-top:var(--space-3)">
+      <table class="data" id="items">
+        <thead><tr><th style="min-width:180px">Product</th><th style="min-width:200px">Details printed on invoice</th><th>Bags</th><th>Qtl</th><th>Rate ₹/qtl</th><th>GST %</th><th class="money">Amount</th><th><span class="visually-hidden">Remove</span></th></tr></thead>
+        <tbody>
+        {% for fm in formset %}
+          <tr class="item-row{% if fm.errors %} has-error{% endif %}">
+            <td>{{ fm.id }}{{ fm.product }}<div class="stock-hint"></div>{% if fm.product.errors %}<div class="small" style="color:var(--red-text)">{{ fm.product.errors|join:" " }}</div>{% endif %}</td>
+            <td>{{ fm.description }}</td>
+            <td style="width:80px">{{ fm.bags }}</td>
+            <td style="width:110px">{{ fm.qty_qtl }}{% if fm.qty_qtl.errors %}<div class="small" style="color:var(--red-text)">{{ fm.qty_qtl.errors|join:" " }}</div>{% endif %}</td>
+            <td style="width:120px">{{ fm.rate_per_qtl }}</td>
+            <td style="width:80px">{{ fm.gst_rate }}</td>
+            <td class="money amt">0.00</td>
+            <td>{% if fm.instance.pk %}<label class="small">{{ fm.DELETE }} Remove</label>{% else %}<button class="btn btn-icon remove" type="button" aria-label="Remove item">{% icon 'trash' 16 %}</button>{% endif %}</td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+      </div>
+      <template id="row-tpl">{% with fm=formset.empty_form %}
+          <tr class="item-row">
+            <td>{{ fm.id }}{{ fm.product }}<div class="stock-hint"></div></td><td>{{ fm.description }}</td>
+            <td style="width:80px">{{ fm.bags }}</td><td style="width:110px">{{ fm.qty_qtl }}</td>
+            <td style="width:120px">{{ fm.rate_per_qtl }}</td><td style="width:80px">{{ fm.gst_rate }}</td>
+            <td class="money amt">0.00</td><td><button class="btn btn-icon remove" type="button" aria-label="Remove item">{% icon 'trash' 16 %}</button></td>
+          </tr>{% endwith %}</template>
+    </div>
+
+    <div class="card" style="margin-top:var(--space-5)">
+      <div class="fieldset"><h3>Transport &amp; e-Way Bill</h3>
+        <div class="form-grid">{% include "mill/_fields.html" with fields=form|pick:"vehicle_no,eway_bill_no,eway_distance_km,transporter,lr_no,destination" %}</div>
+        <p class="small muted" style="margin-top:var(--space-3)">Generate the e-Way Bill free on ewaybillgst.gov.in (needed above ₹50,000), then type its number here.</p>
+      </div>
+      <div class="fieldset" id="export-set"><h3>Export details</h3>
+        <div class="form-grid">{% include "mill/_fields.html" with fields=form|pick:"port,country,shipping_bill_no,container_no,currency,fx_rate" %}</div>
+      </div>
+      <div class="fieldset"><div class="form-grid">{% include "mill/_fields.html" with fields=form|pick:"notes" %}</div></div>
+    </div>
+  </div>
+
+  <aside class="calc" aria-live="polite">
+    <h2>Invoice total</h2>
+    <dl>
+      <dt>Quantity</dt><dd><span id="t-qtl">0</span> qtl</dd>
+      <dt>Taxable value</dt><dd>₹<span id="t-amt">0</span></dd>
+      <dt>GST</dt><dd>₹<span id="t-tax">0</span></dd>
+      <dt class="total">Total</dt><dd class="total">₹<span id="t-total">0</span></dd>
+    </dl>
+    <p class="small muted" id="t-doc" style="margin-top:var(--space-3)">Prints as Bill of Supply</p>
+    <div style="display:grid;gap:var(--space-2);margin-top:var(--space-5)">
+      {% if not obj and has_gang %}<label class="field check" style="padding:0 0 var(--space-2)"><input type="checkbox" name="add_hamali" value="1" checked> Add loading hamali for the bags to the labour book</label>{% endif %}
+      <button class="btn btn-primary btn-lg" type="submit" name="print" value="1">{% icon 'printer' 18 %} Save &amp; Print</button>
+      <button class="btn" type="submit">Save</button>
+    </div>
+  </aside>
+</div>
+</form>
+{% endblock %}
+{% block scripts %}
+{{ products|json_script:"products" }}
+<script>
+(() => {
+  const P = JSON.parse(document.getElementById('products').textContent);
+  const tbody = document.querySelector('#items tbody'), total = document.getElementById('id_items-TOTAL_FORMS');
+  const f = (n, d = 2) => n.toLocaleString('en-IN', {minimumFractionDigits: d, maximumFractionDigits: d});
+  const num = el => parseFloat(el?.value) || 0;
+  function wire(tr) {
+    const prod = tr.querySelector('select[name$="-product"]');
+    const rate = tr.querySelector('[name$="-rate_per_qtl"]'), gst = tr.querySelector('[name$="-gst_rate"]');
+    let auto = !num(rate);  // the suggested rate follows the product until someone types a rate
+    rate.addEventListener('input', () => { auto = false; });
+    prod.addEventListener('change', () => {
+      const p = P[prod.value]; if (!p) return;
+      if (auto || !num(rate)) { rate.value = p.rate; auto = true; }
+      gst.value = p.gst; calc();
+    });
+    tr.querySelector('.remove')?.addEventListener('click', () => { tr.remove(); calc(); });
+  }
+  function calc() {
+    let q = 0, a = 0, t = 0;
+    tbody.querySelectorAll('.item-row').forEach(tr => {
+      const del = tr.querySelector('[name$="-DELETE"]'); if (del?.checked) return;
+      const qty = num(tr.querySelector('[name$="-qty_qtl"]')), rate = num(tr.querySelector('[name$="-rate_per_qtl"]'));
+      const gst = num(tr.querySelector('[name$="-gst_rate"]')), amt = qty * rate;
+      tr.querySelector('.amt').textContent = f(amt); q += qty; a += amt; t += amt * gst / 100;
+      const p = P[tr.querySelector('select[name$="-product"]').value], hint = tr.querySelector('.stock-hint');
+      if (p) { const left = parseFloat(p.stock); hint.textContent = left.toLocaleString('en-IN') + ' qtl in stock';
+        hint.style.color = qty > left ? 'var(--red-text)' : ''; } else hint.textContent = '';
+    });
+    document.getElementById('t-qtl').textContent = f(q, 3); document.getElementById('t-amt').textContent = f(a);
+    document.getElementById('t-tax').textContent = f(t); document.getElementById('t-total').textContent = f(a + t);
+    document.getElementById('t-doc').textContent = t > 0 ? 'Prints as Tax Invoice' : 'Prints as Bill of Supply (no GST)';
+  }
+  document.getElementById('add-row').addEventListener('click', () => {
+    const i = parseInt(total.value, 10);
+    const html = document.getElementById('row-tpl').innerHTML.replace(/__prefix__/g, i);
+    tbody.insertAdjacentHTML('beforeend', html); total.value = i + 1;
+    const tr = tbody.lastElementChild; wire(tr); tr.querySelector('select').focus();
+  });
+  tbody.querySelectorAll('.item-row').forEach(wire);
+  const type = document.getElementsByName('sale_type')[0], exp = document.getElementById('export-set');
+  const toggle = () => exp.hidden = type.value !== 'EXPORT'; type.addEventListener('change', toggle); toggle();
+  const buyerBox = document.querySelector('#f-buyer .lookup'), newBuyer = document.getElementById('new-buyer');
+  buyerBox.addEventListener('lookup:select', () => { newBuyer.hidden = true; });
+  buyerBox.addEventListener('lookup:clear', () => { newBuyer.hidden = true; });
+  buyerBox.addEventListener('lookup:new', () => { newBuyer.hidden = false; document.getElementsByName('new_buyer_city')[0].focus(); });
+  document.getElementById('sform').addEventListener('input', calc); calc();
+})();
+</script>
+{% endblock %}

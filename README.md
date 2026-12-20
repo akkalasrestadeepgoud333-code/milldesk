@@ -1,0 +1,65 @@
+# MillDesk: rice mill management for Sindhu Agro Industries
+
+MillDesk covers paddy inward, farmer payments, milling, government CMR quality checks, sales invoices, stock, labour, expenses, maintenance, documents and profit. Everything is free and runs on one PC at the mill. Other PCs and phones on the mill's Wi-Fi open it in a browser. It needs no internet and has no monthly fees.
+
+---
+
+## 1. Install (one time, about 10 minutes)
+
+1. Install **Python** (free) from python.org. On the first installer screen, tick **"Add python.exe to PATH"**.
+2. Copy the `milldesk` folder to the mill PC, for example `C:\MillDesk`.
+3. Double-click **`setup.bat`** and **write down the manager login it shows**.
+4. Double-click **`start.bat`**. If Windows Firewall asks, click **Allow** for *Private networks*.
+5. Open `http://localhost:8000` on that PC. On other PCs or phones, open `http://<this PC's IPv4 address>:8000` (start.bat shows the address).
+
+**Start automatically:** press `Win + R`, type `shell:startup`, and put a shortcut to `start.bat` in that folder.
+**Owner on a phone:** open `http://<PC address>:8000/owner/`, then use *Add to Home Screen* so it opens like an app.
+
+**Demo:** `demo.bat` opens a separate copy with two months of sample data (password `demo1234` for the `manager`, `clerk` and `owner` logins). It never touches the real books.
+
+## 2. Who sees what
+
+| Login | Sees | Can't |
+|---|---|---|
+| **Manager** | Everything: data entry, profit, the **Database** screen, settings, logins, delete | (nothing blocked) |
+| **Clerk** | Data entry, slips, invoices, reminders, stock | See profit, delete, change settings, change a paid slip or invoice |
+| **Owner** | The **Owner app** (`/owner/`): simple phone screens in English + Telugu with today, money, stock, govt CMR and profit | Change anything (read-only) |
+
+## 3. Daily work
+
+| When | Do this | Screen |
+|---|---|---|
+| Truck of paddy arrives | **Type** the farmer's name, phone, village or code and pick them (↑/↓ and Enter). Their usual variety and today's rate fill in. **New farmer?** Choose *Add as new farmer*, then enter phone and village; bank details can come later. Enter the weighbridge readings, moisture and bags. **Save & Print Slip** prints two copies (farmer + office). | Paddy inward → New |
+| Truck weighed loaded now, empty later | Enter the loaded weight, tick **Empty weight after unloading** and Save. The truck shows on the dashboard. After unloading, press **Enter Empty Weight**, then the slip prints. | Dashboard |
+| Find anything | Type in the **search box** at the top of the menu (or press `/`): a farmer name or phone, slip number, invoice number, truck number, or FCI lot/ACK. | Every screen |
+| Govt CMR paddy arrives | The same screen with Source = *Govt CMR paddy*. No payment is created. | Paddy inward → New |
+| Paddy milled | Enter the paddy used and the rice, broken rice, bran, husk and kanki produced. The outturn % is checked against 67% (raw) or 68% (boiled). | Milling → New |
+| Rice lot sent to FCI / CSC | **Send Lot for Quality Check**. When the depot replies, **Record Result**: Accepted (ACK no.), Accepted with cut, or Rejected (reason). Rejected rice returns to stock, and **Re-deliver** links the replacement lot. | Govt CMR → allotment |
+| Selling rice, husk or bran | New Invoice. Type the buyer's name (or add a new buyer with just the city). It prints in the same layout as the old Tally *Bill of Supply*, and as a *Tax Invoice* when GST applies. It won't let you sell more than is in stock. | Invoices → New |
+| Paying farmers | **Farmer payments** lists each farmer once, with the total of all their slips that are due. **Download for Bank** gives one transfer per farmer. Press **Paid** and enter the UTR. The payment is applied to the oldest slip first, and the farmer gets one WhatsApp message. A UTR used for another farmer is refused. | Farmer payments |
+| Expecting prices to rise | **Hold Stock**: that quantity stays in stock but shows as *not available*, so nobody sells it by mistake. | Stock |
+| Labour, expenses, machine service | Record them as they happen. Unloading hamali can be added automatically from the inward slip. | Labour / Expenses / Maintenance |
+
+**Reminders** (the red number in the menu) collect everything due: farmer payments after the buffer, buyer dues, lots waiting for FCI results, rejected lots, the CMR deadline, bank-guarantee expiry, machine service, licence expiry, held-stock review dates and low stock. The **WhatsApp** buttons open WhatsApp with the message already written (Telugu or English) to send for free. Paid SMS isn't used.
+
+## 4. Before going live (fill in Settings)
+
+- **GSTIN and bank details** (account number, bank, branch & IFSC). They print on every invoice and aren't stored in the code.
+- **Next invoice number** (so numbering continues after the last Tally bill)
+- Buffer days (default 15), moisture standard (17%), gunny-bag weight (0.6 kg), hamali rate, whether hamali is cut from the farmer
+- Usual buying rate per paddy variety, usual selling rate per product (used to pre-fill forms and value stock)
+- Opening stock: **Stock → Adjust Stock → Opening stock**, once for each paddy variety and product
+- Logins for each staff member: **Settings → Add Login**
+
+## 5. Backups
+
+A backup is taken every time `start.bat` runs, and with **Settings → Back Up Now**. The last 60 are kept in `backups\`. **Every week, copy the newest file to a pen drive or Google Drive.** If the PC fails, that copy is your data. To restore, stop MillDesk and copy the backup over `data\milldesk.sqlite3`.
+
+## 6. Technical notes
+
+- Python 3.12+, Django 6.1, SQLite (WAL mode), the Waitress server and WhiteNoise. All are free and open source.
+- Stock is never stored as a number. It is always worked out from the inward, milling, sales, govt delivery and adjustment records, so it can't drift out of step with the books.
+- Profit is on an accrual basis. The change in own-stock value is included, as an estimate: paddy at its average buying price, products at their usual selling rate. Govt CMR paddy and rice are excluded.
+- Tests: `python manage.py test mill`.
+- Optional free remote access for the owner from outside the mill: Tailscale (free personal plan) or a Cloudflare Tunnel.
+- HSN codes are preset to the client's current invoices (10063010 rice) plus 10064000 broken, 23024000 bran and 12130000 husk. **Confirm them with the accountant.**

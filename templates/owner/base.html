@@ -1,0 +1,23 @@
+{% load static mill_tags %}<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f2f2f7">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Mill">
+<title>{% block title %}Owner{% endblock %} · {{ company.name|title }}</title>
+<link rel="stylesheet" href="{% static 'css/tokens.css' %}">
+<link rel="stylesheet" href="{% static 'css/owner.css' %}">
+</head>
+<body>
+<main class="o-wrap">{% block content %}{% endblock %}</main>
+<nav class="tabbar" aria-label="Owner app">
+  <a href="{% url 'owner_home' %}" {% if tab == 'home' %}aria-current="page"{% endif %}>{% icon 'home' 22 %}Today</a>
+  <a href="{% url 'owner_money' %}" {% if tab == 'money' %}aria-current="page"{% endif %}>{% icon 'wallet' 22 %}Money</a>
+  <a href="{% url 'owner_stock' %}" {% if tab == 'stock' %}aria-current="page"{% endif %}>{% icon 'boxes' 22 %}Stock</a>
+  <a href="{% url 'owner_govt' %}" {% if tab == 'govt' %}aria-current="page"{% endif %}>{% icon 'shield' 22 %}Govt</a>
+  <a href="{% url 'owner_profit' %}" {% if tab == 'profit' %}aria-current="page"{% endif %}>{% icon 'chart' 22 %}Profit</a>
+</nav>
+</body>
+</html>

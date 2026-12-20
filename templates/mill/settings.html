@@ -1,0 +1,44 @@
+{% extends "mill/base.html" %}{% load mill_tags %}
+{% block title %}Settings{% endblock %}{% block topbar %}Settings{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>Settings</h1><p>Company details for invoices, business rules, logins and backups.</p></div></div>
+
+<section class="card card-flush">
+  <div class="card-head"><h2>Logins</h2><a class="btn btn-primary" href="{% url 'user_new' %}">{% icon 'plus' 16 %} Add Login</a></div>
+  <div class="table-wrap" style="margin-top:var(--space-2)"><table class="data">
+    <thead><tr><th>Name</th><th>Login ID</th><th>Role</th><th>Last login</th><th>Status</th></tr></thead>
+    <tbody>{% for u in users %}<tr class="link" data-href="{% url 'user_edit' u.pk %}"><td><a class="row-link" href="{% url 'user_edit' u.pk %}">{{ u.first_name|default:u.username }}</a></td><td>{{ u.username }}</td>
+      <td>{{ role_of|get:u.pk }}</td><td>{{ u.last_login|date:"j M Y, H:i"|default:"Never" }}</td><td>{% if u.is_active %}<span class="badge badge-green">Active</span>{% else %}<span class="badge badge-gray">Blocked</span>{% endif %}</td></tr>{% endfor %}</tbody>
+  </table></div>
+  <p class="small muted" style="padding:var(--space-3) var(--space-5) var(--space-5)"><b>Manager</b>: everything, including profit, Database and deleting. <b>Clerk</b>: entry and printing only. <b>Owner</b>: the simple owner app.</p>
+</section>
+
+<section class="card" style="margin-top:var(--space-5)">
+  <div class="card-head"><h2>Lists</h2></div>
+  <div class="actions">
+    <a class="btn" href="{% url 'varieties_list' %}">{% icon 'wheat' 16 %} Paddy varieties</a>
+    <a class="btn" href="{% url 'products_list' %}">{% icon 'boxes' 16 %} Products</a>
+    <a class="btn" href="{% url 'brokers_list' %}">{% icon 'users' 16 %} Brokers</a>
+    <a class="btn" href="{% url 'machines_list' %}">{% icon 'wrench' 16 %} Machines</a>
+  </div>
+</section>
+
+<form method="post" class="card" style="margin-top:var(--space-5)" novalidate>{% csrf_token %}
+  <div class="card-head"><h2>Company &amp; rules</h2></div>
+  {% if form.non_field_errors %}<div class="form-errors">{{ form.non_field_errors|join:" " }}</div>{% endif %}
+  <div class="fieldset"><h3>Printed on invoices</h3><div class="form-grid">{% include "mill/_fields.html" with fields=form|pick:"name,address,pincode,gstin,state_name,state_code,phone,email,fssai_no,jurisdiction" %}</div></div>
+  <div class="fieldset"><h3>Bank details on invoices</h3><div class="form-grid">{% include "mill/_fields.html" with fields=form|pick:"bank_holder,bank_name,bank_account,bank_branch_ifsc" %}</div></div>
+  <div class="fieldset"><h3>Paddy buying rules</h3><div class="form-grid">{% include "mill/_fields.html" with fields=form|pick:"buffer_days,moisture_standard,bag_weight_kg,hamali_per_bag,hamali_from_farmer" %}</div></div>
+  <div class="fieldset"><h3>Govt CMR &amp; reminders</h3><div class="form-grid">{% include "mill/_fields.html" with fields=form|pick:"raw_outturn_pct,boiled_outturn_pct,invoice_start,reminder_window_days,whatsapp_language" %}</div></div>
+  <div class="form-actions"><button class="btn btn-primary" type="submit">{% icon 'check' 16 %} Save Settings</button></div>
+</form>
+
+<section class="card card-flush" style="margin-top:var(--space-5)">
+  <div class="card-head"><h2>Backups</h2>
+    <form method="post" action="{% url 'backup_now' %}">{% csrf_token %}<button class="btn btn-primary" type="submit">{% icon 'download' 16 %} Back Up Now</button></form></div>
+  <p class="small muted" style="padding:var(--space-2) var(--space-5) 0">A backup is made automatically every time MillDesk starts. Copy the latest one to a pen drive or Google Drive every week — if this PC fails, that copy is your data.</p>
+  {% if backups %}<div class="table-wrap" style="margin-top:var(--space-2)"><table class="data"><tbody>
+    {% for b in backups %}<tr><td>{{ b.name }}</td><td class="r">{{ b.size }} KB</td><td class="r"><a class="btn btn-tinted" href="{% url 'backup_download' b.name %}">{% icon 'download' 16 %} Download</a></td></tr>{% endfor %}
+  </tbody></table></div>{% else %}<div class="empty">No backups yet.</div>{% endif %}
+</section>
+{% endblock %}

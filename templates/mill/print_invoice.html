@@ -1,0 +1,83 @@
+{% load static mill_tags %}<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>{{ sale.doc_title }} {{ sale.number }}</title>
+<link rel="stylesheet" href="{% static 'css/print.css' %}"></head>
+<body>
+<div class="toolbar no-print"><a href="{{ sale.get_absolute_url }}">← Back to invoice</a>{% for m in messages %}<span class="toolbar-msg">{{ m }}</span>{% endfor %}<button onclick="print()">Print</button></div>
+<div class="page">
+  <div class="inv-title">{{ sale.doc_title }}{% if sale.sale_type == 'EXPORT' %} — Export{% endif %}</div>
+  <table class="inv">
+    <tr>
+      <td class="party" rowspan="7">
+        <div class="name">{{ company.name }}</div>
+        {{ company.address|linebreaksbr }}{% if company.pincode %} - {{ company.pincode }}{% endif %}<br>
+        {% if company.gstin %}GSTIN/UIN: {{ company.gstin }}<br>{% endif %}
+        State Name : {{ company.state_name }}, Code : {{ company.state_code }}
+        {% if company.fssai_no %}<br>FSSAI: {{ company.fssai_no }}{% endif %}
+      </td>
+      <td><span class="label">Invoice No.</span><div class="val">{{ sale.number }}</div></td>
+      <td><span class="label">e-Way Bill No.</span><div class="val">{{ sale.eway_bill_no }}</div></td>
+      <td><span class="label">Dated</span><div class="val">{{ sale.date|date:"j-M-y" }}</div></td>
+    </tr>
+    <tr><td colspan="2"><span class="label">Delivery Note</span><div class="val"></div></td><td><span class="label">Mode/Terms of Payment</span><div class="val">{{ sale.payment_terms }}</div></td></tr>
+    <tr><td colspan="2"><span class="label">Reference No. &amp; Date.</span><div class="val"></div></td><td><span class="label">Other References</span><div class="val">{% if sale.shipping_bill_no %}SB {{ sale.shipping_bill_no }}{% endif %}</div></td></tr>
+    <tr><td colspan="2"><span class="label">Buyer’s Order No.</span><div class="val">{{ sale.buyer_order_no }}</div></td><td><span class="label">Dated</span><div class="val"></div></td></tr>
+    <tr><td colspan="2"><span class="label">Dispatch Doc No.</span><div class="val">{{ sale.container_no }}</div></td><td><span class="label">Delivery Note Date</span><div class="val"></div></td></tr>
+    <tr><td colspan="2"><span class="label">Dispatched through</span><div class="val">{{ sale.transporter }}</div></td><td><span class="label">Destination</span><div class="val">{{ sale.destination }}{% if sale.country %}, {{ sale.country }}{% endif %}</div></td></tr>
+    <tr><td colspan="2"><span class="label">Bill of Lading/LR-RR No.</span><div class="val">{{ sale.lr_no }}</div></td><td><span class="label">Motor Vehicle No.</span><div class="val">{{ sale.vehicle_no }}</div></td></tr>
+    <tr>
+      <td class="party">
+        <span class="label">Buyer (Bill to)</span>
+        <div class="name">{{ sale.buyer.name }}</div>
+        {{ sale.buyer.address|linebreaksbr }}{% if sale.buyer.city %}<br>{{ sale.buyer.city }}{% endif %}{% if sale.buyer.pincode %} - {{ sale.buyer.pincode }}{% endif %}<br>
+        {% if sale.buyer.gstin %}GSTIN/UIN &nbsp;: {{ sale.buyer.gstin }}<br>{% endif %}
+        State Name &nbsp;: {{ sale.buyer.state_name }}, Code : {{ sale.buyer.state_code }}
+        {% if sale.sale_type == 'EXPORT' %}<br>Country: {{ sale.buyer.country }}{% if sale.port %} · Port of loading: {{ sale.port }}{% endif %}{% endif %}
+      </td>
+      <td colspan="3"><span class="label">Terms of Delivery</span><div class="val"></div></td>
+    </tr>
+  </table>
+
+  <table class="inv items" style="border-top:0">
+    <tr><th style="width:5%">Sl<br>No.</th><th>Description of Goods</th><th style="width:11%">HSN/SAC</th><th style="width:12%">Quantity</th><th style="width:10%">Rate</th><th style="width:5%">per</th>{% if sale.tax_total %}<th style="width:7%">GST %</th>{% endif %}<th style="width:15%">Amount</th></tr>
+    {% for it in items %}
+    <tr>
+      <td class="c">{{ forloop.counter }}</td>
+      <td><b>{{ it.product.name }}</b>{% if it.description %}<div class="desc-sub">{{ it.description }}</div>{% endif %}</td>
+      <td>{{ it.hsn }}</td>
+      <td class="r"><b>{{ it.qty_qtl|inr }} Qtl</b></td>
+      <td class="r">{{ it.rate_per_qtl|inr }}</td>
+      <td>Qtl</td>
+      {% if sale.tax_total %}<td class="r">{{ it.gst_rate|floatformat:"-2" }}%</td>{% endif %}
+      <td class="r"><b>{{ it.amount|inr }}</b></td>
+    </tr>
+    {% endfor %}
+    {% if sale.tax_total %}<tr><td></td><td class="r"><i>CGST + SGST / IGST</i></td><td></td><td></td><td></td><td></td><td></td><td class="r">{{ sale.tax_total|inr }}</td></tr>{% endif %}
+    {% for _ in blank_rows %}<tr class="filler"><td></td><td></td><td></td><td></td><td></td><td></td>{% if sale.tax_total %}<td></td>{% endif %}<td></td></tr>{% endfor %}
+    <tr class="total"><td></td><td class="r">Total</td><td></td><td class="r">{{ sale.total_qtl|inr }} Qtl</td><td></td><td></td>{% if sale.tax_total %}<td></td>{% endif %}<td class="r">₹ {{ sale.grand_total|inr }}</td></tr>
+  </table>
+
+  <table class="inv" style="border-top:0">
+    <tr class="words-row"><td>Amount Chargeable (in words)<span style="float:right"><i>E. &amp; O.E</i></span><div class="w">{{ sale.grand_total|words }}</div></td></tr>
+  </table>
+  <table class="inv hsn" style="border-top:0">
+    <tr><th>HSN/SAC</th><th style="width:20%">Taxable Value</th>{% if sale.tax_total %}<th style="width:10%">Rate</th><th style="width:18%">Tax Amount</th>{% endif %}</tr>
+    {% for code, row in hsn.items %}<tr><td>{{ code }}</td><td class="r">{{ row.taxable|inr }}</td>{% if sale.tax_total %}<td class="r">{{ row.rate|floatformat:"-2" }}%</td><td class="r">{{ row.tax|inr }}</td>{% endif %}</tr>{% endfor %}
+    <tr><td class="r"><b>Total</b></td><td class="r"><b>{{ sale.taxable_total|inr }}</b></td>{% if sale.tax_total %}<td></td><td class="r"><b>{{ sale.tax_total|inr }}</b></td>{% endif %}</tr>
+  </table>
+  <table class="inv" style="border-top:0">
+    <tr><td colspan="2">Tax Amount (in words) : &nbsp;<b>{% if sale.tax_total %}{{ sale.tax_total|words }}{% else %}NIL{% endif %}</b></td></tr>
+    <tr>
+      <td class="decl" style="width:50%;vertical-align:bottom"><u>Declaration</u><br>We declare that this invoice shows the actual price of the goods described and that all particulars are true and correct.</td>
+      <td>
+        Company’s Bank Details<br>
+        A/c Holder’s Name &nbsp;: <b>{{ company.bank_holder }}</b><br>
+        Bank Name &nbsp;: <b>{{ company.bank_name }}</b><br>
+        A/c No. &nbsp;: <b>{{ company.bank_account }}</b><br>
+        Branch &amp; IFS Code &nbsp;: <b>{{ company.bank_branch_ifsc }}</b>
+        <div style="text-align:right;margin-top:10px"><b>for {{ company.name }}</b><br><br><br>Authorised Signatory</div>
+      </td>
+    </tr>
+  </table>
+  <div class="foot">SUBJECT TO {{ company.jurisdiction|upper }} JURISDICTION<br>This is a Computer Generated Invoice</div>
+</div>
+</body></html>

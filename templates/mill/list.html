@@ -1,0 +1,61 @@
+{% extends "mill/base.html" %}{% load mill_tags %}
+{% block title %}{{ crud.title }}{% endblock %}{% block topbar %}{{ crud.title }}{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><h1>{{ crud.title }}</h1>{% if crud.subtitle %}<p>{{ crud.subtitle }}</p>{% endif %}</div>
+  <div class="actions">
+    <a class="btn" href="?{{ querystring }}{% if querystring %}&{% endif %}export=csv">{% icon 'download' 16 %} Export</a>
+    {% if crud.can_add and not crud.manager_add or crud.can_add and is_manager %}
+      <a class="btn btn-primary" href="{% url crud.slug|add:'_new' %}">{% icon 'plus' 16 %} {{ crud.new_label }}</a>
+    {% endif %}
+  </div>
+</div>
+
+<div class="card card-flush">
+  <form class="toolbar" method="get" role="search">
+    <label class="search"><span class="visually-hidden">Search</span>{% icon 'search' 16 %}
+      <input type="search" name="q" value="{{ q }}" placeholder="Search"></label>
+    {% for flt in filters %}
+      <label><span class="visually-hidden">{{ flt.label }}</span>
+      <select name="{{ flt.name }}" onchange="this.form.submit()">
+        <option value="">{{ flt.label }}: all</option>
+        {% for val, lab in flt.choices %}<option value="{{ val }}" {% if flt.value == val|stringformat:'s' %}selected{% endif %}>{{ lab }}</option>{% endfor %}
+      </select></label>
+    {% endfor %}
+    {% if crud.date_field %}
+      <label><span class="visually-hidden">From</span><input type="date" name="from" value="{{ date_from }}" onchange="this.form.submit()"></label>
+      <label><span class="visually-hidden">To</span><input type="date" name="to" value="{{ date_to }}" onchange="this.form.submit()"></label>
+    {% endif %}
+    {% if querystring %}<a class="btn btn-plain" href="?">Clear</a>{% endif %}
+  </form>
+  {% if rows %}
+  <div class="table-wrap">
+    <table class="data">
+      <thead><tr>{% for h, kind in headers %}<th class="{{ kind }}" scope="col">{{ h }}</th>{% endfor %}</tr></thead>
+      <tbody>
+      {% for r in rows %}
+        <tr class="link" data-href="{{ r.url }}">
+          {% for c in r.cells %}{% with kind=r.kinds|slice:forloop.counter|last %}
+            <td class="{{ kind }}">{% if forloop.first %}<a class="row-link" href="{{ r.url }}">{{ c }}</a>{% else %}{{ c }}{% endif %}</td>
+          {% endwith %}{% endfor %}
+        </tr>
+      {% endfor %}
+      </tbody>
+      {% if total %}<tfoot><tr><td colspan="{{ headers|length }}">{{ total.0 }} (all {{ page.paginator.count }} matching): {{ total.1 }}</td></tr></tfoot>{% endif %}
+    </table>
+  </div>
+  {% if page.has_other_pages %}
+  <div class="pager">
+    <span>{{ page.start_index }}–{{ page.end_index }} of {{ page.paginator.count }}</span>
+    <span class="actions">
+      {% if page.has_previous %}<a class="btn" href="?{{ querystring }}&page={{ page.previous_page_number }}">{% icon 'chevron-left' 16 %} Previous</a>{% endif %}
+      {% if page.has_next %}<a class="btn" href="?{{ querystring }}&page={{ page.next_page_number }}">Next {% icon 'chevron-right' 16 %}</a>{% endif %}
+    </span>
+  </div>
+  {% endif %}
+  {% else %}
+    <div class="empty"><strong>{% if q or querystring %}Nothing matches{% else %}No {{ crud.title|lower }} yet{% endif %}</strong>
+      {% if q or querystring %}Try a different search or clear the filters.{% elif crud.can_add %}Use “{{ crud.new_label }}” to add the first one.{% endif %}</div>
+  {% endif %}
+</div>
+{% endblock %}

@@ -1,0 +1,23 @@
+{% extends "owner/base.html" %}{% load mill_tags %}
+{% block title %}Stock{% endblock %}
+{% block content %}
+<header class="o-head"><div><h1>Stock</h1><p>నిల్వ — గోదాములో ఉన్నది</p></div></header>
+<h2 class="o-section">RICE &amp; BY-PRODUCTS · బియ్యం, నూకలు, తవుడు, ఊక</h2>
+<div class="list">{% for r in products %}
+  <div class="row"><span class="dot {% if r.low %}orange{% else %}green{% endif %}"></span>
+    <div class="row-main"><div class="row-title">{{ r.product }}</div><div class="row-sub">{% if r.held %}{{ r.held|qtl }} qtl held · {{ r.available|qtl }} qtl free to sell{% else %}All free to sell{% endif %}</div></div>
+    <div class="row-end">{{ r.balance|qtl }} qtl<small>≈ ₹{{ r.value|short }}</small></div></div>
+{% empty %}<div class="empty-row">No stock yet.</div>{% endfor %}</div>
+
+<h2 class="o-section">PADDY · వడ్లు</h2>
+<div class="list">{% for r in paddy %}
+  <div class="row"><span class="dot green"></span><div class="row-main"><div class="row-title">{{ r.variety }}</div><div class="row-sub">{% if r.cmr %}{{ r.cmr|qtl }} qtl is govt paddy{% else %}Own paddy{% endif %}</div></div><div class="row-end">{{ r.balance|qtl }} qtl</div></div>
+{% empty %}<div class="empty-row">No paddy in the godown.</div>{% endfor %}</div>
+
+<h2 class="o-section">HELD FOR BETTER PRICE · ధర కోసం ఆపినది</h2>
+<div class="list">{% for hd in holds %}
+  <div class="row"><span class="dot blue"></span><div class="row-main"><div class="row-title">{{ hd.product }} · {{ hd.qty_qtl|qtl }} qtl</div>
+    <div class="row-sub">Since {{ hd.held_on|date:"j M" }} at ₹{{ hd.rate_today|inr0 }} · target ₹{{ hd.target_rate|inr0 }}</div></div>
+    <div class="row-end">+₹{{ hd.expected_gain|short }}<small>if target hit</small></div></div>
+{% empty %}<div class="empty-row">Nothing held right now.</div>{% endfor %}</div>
+{% endblock %}

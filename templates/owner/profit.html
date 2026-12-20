@@ -1,0 +1,22 @@
+{% extends "owner/base.html" %}{% load mill_tags %}
+{% block title %}Profit{% endblock %}
+{% block content %}
+<header class="o-head"><div><h1>Profit</h1><p>లాభ నష్టాలు · {{ pnl.start|date:"j M" }} – {{ pnl.end|date:"j M Y" }}</p></div></header>
+<nav class="seg" aria-label="Period">
+  <a href="?p=month" {% if period == 'month' %}aria-current="true"{% endif %}>This month</a>
+  <a href="?p=last" {% if period == 'last' %}aria-current="true"{% endif %}>Last month</a>
+  <a href="?p=year" {% if period == 'year' %}aria-current="true"{% endif %}>This year</a>
+</nav>
+<div class="tile hero wide {% if pnl.profit < 0 %}loss{% endif %}">
+  <span class="tile-label">{% if pnl.profit < 0 %}Loss{% else %}Profit{% endif %}<span class="te">{% if pnl.profit < 0 %}నష్టం{% else %}లాభం{% endif %}</span></span>
+  <div class="tile-value">₹{{ pnl.profit|inr0 }}</div>
+  <div class="tile-note">Income ₹{{ pnl.total_income|short }} − costs ₹{{ pnl.total_cost|short }}</div>
+</div>
+<h2 class="o-section">MONEY IN · ఆదాయం</h2>
+<div class="list">{% for k, v in pnl.income.items %}<div class="row"><div class="row-main"><div class="row-title">{{ k }}</div></div><div class="row-end">₹{{ v|inr0 }}</div></div>
+{% empty %}<div class="empty-row">No sales in this period.</div>{% endfor %}</div>
+<h2 class="o-section">MONEY OUT · ఖర్చులు</h2>
+<div class="list">{% for k, v in pnl.costs.items %}<div class="row"><div class="row-main"><div class="row-title">{{ k }}</div></div><div class="row-end">₹{{ v|inr0 }}</div></div>
+{% empty %}<div class="empty-row">No costs in this period.</div>{% endfor %}</div>
+<p class="te" style="margin:var(--space-4)">{{ pnl.note }}</p>
+{% endblock %}

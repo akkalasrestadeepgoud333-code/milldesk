@@ -1,0 +1,29 @@
+{% extends "mill/base.html" %}{% load mill_tags %}
+{% block title %}Maintenance{% endblock %}{% block topbar %}Maintenance{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><h1>Maintenance</h1><p>Machine service schedule. Services due soon also appear in Reminders.</p></div>
+  <div class="actions"><a class="btn" href="{% url 'machines_new' %}">{% icon 'plus' 16 %} Add Machine</a>
+    <a class="btn btn-primary" href="{% url 'maintenance_new' %}">{% icon 'wrench' 16 %} Record Service</a></div>
+</div>
+<section class="card card-flush">
+  <div class="card-head"><h2>Machines</h2></div>
+  {% if machines %}<div class="table-wrap" style="margin-top:var(--space-2)"><table class="data">
+    <thead><tr><th>Machine</th><th>Section</th><th>Last service</th><th>Next due</th><th></th></tr></thead>
+    <tbody>{% for mc in machines %}{% with last=mc.last_service %}<tr>
+      <td><a class="row-link" href="{% url 'machines_edit' mc.pk %}">{{ mc.name }}</a><div class="small muted">{{ mc.make_model }}</div></td>
+      <td>{{ mc.section|default:"—" }}</td>
+      <td>{% if last %}{{ last.date|date:"j M Y" }}<div class="small muted">{{ last.work_done }}</div>{% else %}—{% endif %}</td>
+      <td>{% if mc.next_due < today %}<span class="badge badge-red">{{ mc.next_due|date:"j M Y" }}</span>{% else %}{{ mc.next_due|date:"j M Y" }}{% endif %}</td>
+      <td class="r"><a class="btn btn-tinted" href="{% url 'maintenance_new' %}?machine={{ mc.pk }}">Serviced</a></td>
+    </tr>{% endwith %}{% endfor %}</tbody>
+  </table></div>{% else %}<div class="empty"><strong>No machines yet</strong>Add the pre-cleaner, huller, polisher, sortex, boiler and others to track their service.</div>{% endif %}
+</section>
+<section class="card card-flush" style="margin-top:var(--space-5)">
+  <div class="card-head"><h2>Service history</h2><a class="btn btn-plain" href="{% url 'maintenance-log_list' %}">All</a></div>
+  {% if logs %}<div class="table-wrap" style="margin-top:var(--space-2)"><table class="data">
+    <thead><tr><th>Date</th><th>Machine</th><th>Type</th><th>Work</th><th class="r">Downtime</th><th class="money">Cost</th></tr></thead>
+    <tbody>{% for l in logs %}<tr><td>{{ l.date|date:"j M Y" }}</td><td>{{ l.machine }}</td><td>{{ l.get_kind_display }}</td><td>{{ l.work_done }}</td><td class="r">{{ l.downtime_hours }} h</td><td class="money">₹{{ l.cost|inr0 }}</td></tr>{% endfor %}</tbody>
+  </table></div>{% else %}<div class="empty">No services recorded yet.</div>{% endif %}
+</section>
+{% endblock %}

@@ -1,0 +1,12 @@
+{% extends "mill/base.html" %}{% load mill_tags %}
+{% block title %}Delete{% endblock %}
+{% block content %}
+<div class="card" style="max-width:560px">
+  <h1 style="font:var(--text-title2);font-weight:600">Delete “{{ obj }}”?</h1>
+  <p class="muted" style="margin-top:var(--space-2)">This removes the record permanently. Totals, stock and reports change straight away. A copy stays in the last backup.</p>
+  <form method="post" class="form-actions" style="position:static;background:none">{% csrf_token %}
+    <a class="btn" href="{{ back }}">Cancel</a>
+    <button class="btn btn-danger" type="submit">{% icon 'trash' 16 %} Delete</button>
+  </form>
+</div>
+{% endblock %}

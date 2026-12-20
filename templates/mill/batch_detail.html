@@ -1,0 +1,24 @@
+{% extends "mill/base.html" %}{% load mill_tags %}
+{% block title %}{{ b.number }}{% endblock %}{% block topbar %}{{ b.number }}{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><a class="crumb" href="{% url 'milling_list' %}">{% icon 'chevron-left' 16 %} Milling</a>
+    <h1>Batch {{ b.number }}</h1>
+    <p>{{ b.date|date:"j M Y" }} · {{ b.variety }} · {{ b.get_rice_type_display }}{% if b.cmr_allotment %} · for CMR <a href="{{ b.cmr_allotment.get_absolute_url }}">{{ b.cmr_allotment.order_no }}</a>{% endif %}</p></div>
+  <div class="actions"><a class="btn" href="{% url 'milling_edit' b.pk %}">{% icon 'pencil' 16 %} Edit</a></div>
+</div>
+<div class="stats">
+  <div class="stat"><div class="stat-label">Paddy milled</div><div class="stat-value">{{ b.paddy_qtl|qtl }} <span class="small muted">qtl</span></div></div>
+  <div class="stat"><div class="stat-label">Rice outturn</div><div class="stat-value" {% if b.below_standard %}style="color:var(--red-text)"{% endif %}>{{ b.outturn_pct }}%</div>
+    <div class="stat-note {% if b.below_standard %}bad{% else %}good{% endif %}">Standard {{ b.standard_pct|floatformat:"-2" }}%</div></div>
+  <div class="stat"><div class="stat-label">Unaccounted loss</div><div class="stat-value">{{ b.loss_pct }}%</div><div class="stat-note">Moisture loss, dust, stones</div></div>
+  {% if b.power_units %}<div class="stat"><div class="stat-label">Power per qtl</div><div class="stat-value">{% widthratio b.power_units b.paddy_qtl 1 %}</div><div class="stat-note">units / qtl paddy</div></div>{% endif %}
+</div>
+<section class="card card-flush"><div class="card-head"><h2>Output</h2></div>
+  <div class="table-wrap" style="margin-top:var(--space-2)"><table class="data">
+    <thead><tr><th>Product</th><th>Kind</th><th class="qtl">Quantity (qtl)</th><th class="r">Bags</th><th class="r">% of paddy</th></tr></thead>
+    <tbody>{% for o in outputs %}<tr><td>{{ o.product }}</td><td>{{ o.product.get_kind_display }}</td><td class="qtl">{{ o.qty_qtl|qtl }}</td><td class="r">{{ o.bags|default:"—" }}</td><td class="r">{{ o.pct }}%</td></tr>{% endfor %}</tbody>
+    <tfoot><tr><td colspan="2">Total</td><td class="qtl">{{ b.total_output_qtl|qtl }}</td><td></td><td></td></tr></tfoot>
+  </table></div></section>
+{% if b.notes %}<p class="muted" style="margin-top:var(--space-4)">{{ b.notes }}</p>{% endif %}
+{% endblock %}

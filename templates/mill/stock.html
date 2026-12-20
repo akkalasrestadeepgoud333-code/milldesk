@@ -1,0 +1,53 @@
+{% extends "mill/base.html" %}{% load mill_tags %}
+{% block title %}Stock{% endblock %}{% block topbar %}Stock{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><h1>Stock</h1><p>Worked out from every inward, milling batch, sale and govt delivery — so it always matches the books.</p></div>
+  <div class="actions"><a class="btn" href="{% url 'adjust_new' %}">Adjust Stock</a>
+    <a class="btn btn-primary" href="{% url 'hold_new' %}">{% icon 'pause' 16 %} Hold Stock</a></div>
+</div>
+
+<section class="card card-flush">
+  <div class="card-head"><h2>Rice &amp; by-products</h2></div>
+  {% if products %}<div class="table-wrap" style="margin-top:var(--space-2)"><table class="data">
+    <thead><tr><th>Product</th><th class="qtl">Produced</th><th class="qtl">Sold</th><th class="qtl">To govt</th><th class="qtl">Adjusted</th><th class="qtl">In stock</th><th class="qtl">Held</th><th class="qtl">Available</th><th class="money">Value at usual rate</th></tr></thead>
+    <tbody>{% for r in products %}<tr>
+      <td><strong>{{ r.product }}</strong>{% if r.low %} <span class="badge badge-orange">Low</span>{% endif %}<div class="small muted">{{ r.product.get_kind_display }}</div></td>
+      <td class="qtl">{{ r.produced|qtl }}</td><td class="qtl">{{ r.sold|qtl }}</td><td class="qtl">{{ r.to_govt|qtl }}</td><td class="qtl">{{ r.adjust|qtl }}</td>
+      <td class="qtl"><strong>{{ r.balance|qtl }}</strong></td><td class="qtl">{{ r.held|qtl|default:"—" }}</td><td class="qtl"><strong>{{ r.available|qtl }}</strong></td>
+      <td class="money">₹{{ r.value|inr0 }}</td></tr>{% endfor %}</tbody>
+  </table></div>{% else %}<div class="empty"><strong>No stock yet</strong>Record a milling batch, or add opening stock with “Adjust Stock”.</div>{% endif %}
+</section>
+
+<section class="card card-flush" style="margin-top:var(--space-5)">
+  <div class="card-head"><h2>Paddy in the godown</h2></div>
+  {% if paddy %}<div class="table-wrap" style="margin-top:var(--space-2)"><table class="data">
+    <thead><tr><th>Variety</th><th class="qtl">Bought</th><th class="qtl">Govt CMR</th><th class="qtl">Milled</th><th class="qtl">Adjusted</th><th class="qtl">In stock</th></tr></thead>
+    <tbody>{% for r in paddy %}<tr><td><strong>{{ r.variety }}</strong></td><td class="qtl">{{ r.own|qtl }}</td><td class="qtl">{{ r.cmr|qtl }}</td><td class="qtl">{{ r.milled|qtl }}</td><td class="qtl">{{ r.adjust|qtl }}</td><td class="qtl"><strong>{{ r.balance|qtl }}</strong></td></tr>{% endfor %}</tbody>
+  </table></div>{% else %}<div class="empty">No paddy received yet.</div>{% endif %}
+</section>
+
+<section class="card card-flush" style="margin-top:var(--space-5)">
+  <div class="card-head"><h2>Held for a better price</h2></div>
+  {% if holds %}<div class="table-wrap" style="margin-top:var(--space-2)"><table class="data">
+    <thead><tr><th>Product</th><th class="qtl">Qtl</th><th>Since</th><th class="money">Rate then</th><th class="money">Target</th><th class="money">Expected gain</th><th>Review</th><th></th></tr></thead>
+    <tbody>{% for h in holds %}<tr><td><strong>{{ h.product }}</strong>{% if h.reason %}<div class="small muted">{{ h.reason }}</div>{% endif %}</td>
+      <td class="qtl">{{ h.qty_qtl|qtl }}</td><td>{{ h.held_on|date:"j M Y" }}</td><td class="money">₹{{ h.rate_today|inr0 }}</td><td class="money">₹{{ h.target_rate|inr0 }}</td>
+      <td class="money">₹{{ h.expected_gain|inr0 }}</td><td>{{ h.review_on|date:"j M"|default:"—" }}</td>
+      <td class="r"><a class="btn btn-tinted" href="{% url 'hold_release' h.pk %}">Release</a></td></tr>{% endfor %}</tbody>
+  </table></div>{% else %}<div class="empty"><strong>Nothing held</strong>When prices are expected to rise, hold part of the stock here so nobody sells it by mistake.</div>{% endif %}
+</section>
+
+{% if released or adjustments %}
+<div class="grid grid-2" style="margin-top:var(--space-5)">
+  <section class="card card-flush"><div class="card-head"><h2>Released holds</h2></div>
+    {% if released %}<div class="table-wrap" style="margin-top:var(--space-2)"><table class="data"><tbody>
+    {% for h in released %}<tr><td>{{ h.product }}</td><td class="qtl">{{ h.qty_qtl|qtl }} qtl</td><td>{{ h.held_on|date:"j M" }} → {{ h.released_on|date:"j M" }}</td><td class="small muted">{{ h.release_note }}</td></tr>{% endfor %}
+    </tbody></table></div>{% else %}<div class="empty">None yet.</div>{% endif %}</section>
+  <section class="card card-flush"><div class="card-head"><h2>Recent adjustments</h2></div>
+    {% if adjustments %}<div class="table-wrap" style="margin-top:var(--space-2)"><table class="data"><tbody>
+    {% for a in adjustments %}<tr><td>{{ a.date|date:"j M" }}</td><td>{{ a.variety|default:a.product }}</td><td>{{ a.get_reason_display }}</td><td class="qtl">{{ a.qty_qtl|qtl }} qtl</td></tr>{% endfor %}
+    </tbody></table></div>{% else %}<div class="empty">None yet.</div>{% endif %}</section>
+</div>
+{% endif %}
+{% endblock %}

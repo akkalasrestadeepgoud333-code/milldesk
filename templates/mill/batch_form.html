@@ -1,0 +1,79 @@
+{% extends "mill/base.html" %}{% load mill_tags %}
+{% block title %}{% if obj %}Edit {{ obj.number }}{% else %}New milling batch{% endif %}{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><a class="crumb" href="{% url 'milling_list' %}">{% icon 'chevron-left' 16 %} Milling</a>
+    <h1>{% if obj %}Edit batch {{ obj.number }}{% else %}New milling batch{% endif %}</h1>
+    <p>Paddy in, products out. The outturn is checked against {{ company.raw_outturn_pct|floatformat:"-2" }}% (raw) / {{ company.boiled_outturn_pct|floatformat:"-2" }}% (boiled).</p></div>
+</div>
+<form method="post" novalidate id="bform">{% csrf_token %}
+<div class="two-col">
+  <div>
+    <div class="card">
+      {% if form.non_field_errors %}<div class="form-errors">{{ form.non_field_errors|join:" " }}</div>{% endif %}
+      <div class="form-grid">{% include "mill/_fields.html" with fields=form|pick:"date,variety,rice_type,paddy_qtl,cmr_allotment,machine_hours,power_units,notes" %}</div>
+      <p class="small muted" id="paddy-stock" style="margin-top:var(--space-3)"></p>
+    </div>
+    <div class="card card-flush line-items" style="margin-top:var(--space-5)">
+      <div class="card-head"><h2>What came out</h2><button class="btn btn-tinted" type="button" id="add-row">{% icon 'plus' 16 %} Add Product</button></div>
+      {{ formset.management_form }}
+      {% if formset.non_form_errors %}<div class="form-errors" style="margin:var(--space-3) var(--space-5) 0">{{ formset.non_form_errors|join:" " }}</div>{% endif %}
+      <div class="table-wrap" style="margin-top:var(--space-3)"><table class="data" id="outs">
+        <thead><tr><th>Product</th><th>Quantity (qtl)</th><th>Bags</th><th class="r">% of paddy</th><th></th></tr></thead>
+        <tbody>{% for fm in formset %}<tr class="item-row">
+          <td>{{ fm.id }}{{ fm.product }}{% if fm.errors %}<div class="small" style="color:var(--red-text)">{% for e in fm.errors.values %}{{ e|join:" " }} {% endfor %}</div>{% endif %}</td>
+          <td style="width:150px">{{ fm.qty_qtl }}</td><td style="width:110px">{{ fm.bags }}</td><td class="r pct">—</td>
+          <td>{% if fm.instance.pk %}<label class="small">{{ fm.DELETE }} Remove</label>{% else %}<button class="btn btn-icon remove" type="button" aria-label="Remove">{% icon 'trash' 16 %}</button>{% endif %}</td></tr>{% endfor %}</tbody>
+      </table></div>
+      <template id="row-tpl">{% with fm=formset.empty_form %}<tr class="item-row"><td>{{ fm.id }}{{ fm.product }}</td><td style="width:150px">{{ fm.qty_qtl }}</td><td style="width:110px">{{ fm.bags }}</td><td class="r pct">—</td><td><button class="btn btn-icon remove" type="button" aria-label="Remove">{% icon 'trash' 16 %}</button></td></tr>{% endwith %}</template>
+    </div>
+  </div>
+  <aside class="calc" aria-live="polite">
+    <h2>Outturn</h2>
+    <dl>
+      <dt>Head rice</dt><dd><span id="o-RICE">0</span>%</dd>
+      <dt>Broken (nooka)</dt><dd><span id="o-BROKEN">0</span>%</dd>
+      <dt>Bran (tavudu)</dt><dd><span id="o-BRAN">0</span>%</dd>
+      <dt>Husk (pottu)</dt><dd><span id="o-HUSK">0</span>%</dd>
+      <dt>Rejection / kanki</dt><dd><span id="o-REJECT">0</span>%</dd>
+      <dt class="total">Unaccounted loss</dt><dd class="total"><span id="o-loss">0</span>%</dd>
+    </dl>
+    <p class="small" id="o-std" style="margin-top:var(--space-3)"></p>
+    <button class="btn btn-primary btn-lg" type="submit" style="width:100%;margin-top:var(--space-5)">Save Batch</button>
+  </aside>
+</div>
+</form>
+{% endblock %}
+{% block scripts %}
+{{ stock|json_script:"stock" }}{{ kinds|json_script:"kinds" }}
+<script>
+(() => {
+  const S = JSON.parse(document.getElementById('stock').textContent), K = JSON.parse(document.getElementById('kinds').textContent);
+  const RAW = {{ company.raw_outturn_pct|stringformat:"s" }}, BOILED = {{ company.boiled_outturn_pct|stringformat:"s" }};
+  const tbody = document.querySelector('#outs tbody'), total = document.getElementById('id_out-TOTAL_FORMS');
+  const num = el => parseFloat(el?.value) || 0, by = n => document.getElementsByName(n)[0];
+  function calc() {
+    const paddy = num(by('paddy_qtl')), sums = {RICE: 0, BROKEN: 0, BRAN: 0, HUSK: 0, REJECT: 0, OTHER: 0}; let all = 0;
+    tbody.querySelectorAll('.item-row').forEach(tr => {
+      if (tr.querySelector('[name$="-DELETE"]')?.checked) return;
+      const q = num(tr.querySelector('[name$="-qty_qtl"]')), k = K[tr.querySelector('select').value] || 'OTHER';
+      sums[k] += q; all += q; tr.querySelector('.pct').textContent = paddy ? (q / paddy * 100).toFixed(2) + '%' : '—';
+    });
+    for (const k of ['RICE', 'BROKEN', 'BRAN', 'HUSK', 'REJECT'])
+      document.getElementById('o-' + k).textContent = paddy ? (sums[k] / paddy * 100).toFixed(2) : '0';
+    document.getElementById('o-loss').textContent = paddy ? ((paddy - all) / paddy * 100).toFixed(2) : '0';
+    const std = by('rice_type').value === 'BOILED' ? BOILED : RAW, out = paddy ? sums.RICE / paddy * 100 : 0, el = document.getElementById('o-std');
+    el.textContent = paddy && sums.RICE ? (out >= std ? `On target (standard ${std}%)` : `Below the ${std}% standard by ${(std - out).toFixed(2)}%`) : '';
+    el.style.color = out >= std ? 'var(--green-text)' : 'var(--red-text)';
+    const v = by('variety').value; document.getElementById('paddy-stock').textContent = v && S[v] !== undefined ? `${parseFloat(S[v]).toLocaleString('en-IN')} qtl of this paddy in stock` : '';
+  }
+  document.getElementById('add-row').addEventListener('click', () => {
+    const i = parseInt(total.value, 10);
+    tbody.insertAdjacentHTML('beforeend', document.getElementById('row-tpl').innerHTML.replace(/__prefix__/g, i));
+    total.value = i + 1; tbody.lastElementChild.querySelector('.remove').addEventListener('click', e => { e.target.closest('tr').remove(); calc(); });
+  });
+  tbody.querySelectorAll('.remove').forEach(b => b.addEventListener('click', e => { e.target.closest('tr').remove(); calc(); }));
+  document.getElementById('bform').addEventListener('input', calc); document.getElementById('bform').addEventListener('change', calc); calc();
+})();
+</script>
+{% endblock %}

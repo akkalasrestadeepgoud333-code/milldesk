@@ -1,0 +1,36 @@
+{% extends "mill/base.html" %}{% load mill_tags %}
+{% block title %}Search{% endblock %}
+{% block topbar %}Search{% endblock %}
+{% block content %}
+<div class="page-head"><div>
+  <h1>Search</h1>
+  <p>{% if q %}{{ total }} result{{ total|pluralize }} for “{{ q }}”{% else %}Type a farmer or buyer name, phone number, slip or invoice number, truck number, lot number or FCI ACK.{% endif %}</p>
+</div></div>
+<form class="card" method="get" style="padding:var(--space-4);margin-bottom:var(--space-5);display:flex;gap:var(--space-3)">
+  <input type="search" name="q" value="{{ q }}" autofocus style="flex:1" aria-label="Search">
+  <button class="btn btn-primary" type="submit">{% icon 'search' 16 %} Search</button>
+</form>
+{% if q and not total %}<div class="card" style="padding:var(--space-6)"><p>Nothing found. Try part of the name, the last 4–5 digits of the phone, or the slip number (e.g. 131 or PI-00131).</p>
+  <p style="margin-top:var(--space-3)"><a class="btn btn-tinted" href="{% url 'farmers_new' %}">{% icon 'plus' 16 %} Add farmer</a> <a class="btn btn-tinted" href="{% url 'buyers_new' %}">{% icon 'plus' 16 %} Add buyer</a></p></div>{% endif %}
+
+{% if farmers %}<section class="card result-group"><div class="card-head"><h2>Farmers</h2></div>
+<table class="data"><tbody>{% for x in farmers %}<tr class="link" data-href="/farmers/{{ x.id }}/"><td><a href="/farmers/{{ x.id }}/"><strong>{{ x.label }}</strong></a><div class="small muted">{{ x.sub }}</div></td>
+<td class="num">{% if x.warn %}<span class="badge badge-orange">No bank details</span>{% endif %}</td>
+<td class="num"><a class="btn btn-tinted btn-sm" href="{% url 'purchases_new' %}?farmer={{ x.id }}">{% icon 'plus' 14 %} New inward</a></td></tr>{% endfor %}</tbody></table></section>{% endif %}
+
+{% if purchases %}<section class="card result-group"><div class="card-head"><h2>Paddy inward slips</h2></div>
+<table class="data"><thead><tr><th>Slip</th><th>Date</th><th>From</th><th>Truck</th><th class="num">Qtl</th><th class="num">Amount</th><th>Status</th></tr></thead><tbody>
+{% for p in purchases %}<tr class="link" data-href="{{ p.get_absolute_url }}"><td><a href="{{ p.get_absolute_url }}"><strong>{{ p.number }}</strong></a></td><td>{{ p.date|date:"d M Y" }}</td>
+<td>{% if p.farmer %}{{ p.farmer.name }}{% else %}Govt CMR{% endif %}</td><td>{{ p.vehicle_no }}</td><td class="num">{{ p.final_qtl }}</td><td class="num">₹{{ p.net_payable|inr }}</td><td>{% badge p.status %}</td></tr>{% endfor %}</tbody></table></section>{% endif %}
+
+{% if buyers %}<section class="card result-group"><div class="card-head"><h2>Buyers</h2></div>
+<table class="data"><tbody>{% for x in buyers %}<tr class="link" data-href="/buyers/{{ x.id }}/"><td><a href="/buyers/{{ x.id }}/"><strong>{{ x.label }}</strong></a><div class="small muted">{{ x.sub }}</div></td>
+<td class="num"><a class="btn btn-tinted btn-sm" href="{% url 'sales_new' %}?buyer={{ x.id }}">{% icon 'plus' 14 %} New invoice</a></td></tr>{% endfor %}</tbody></table></section>{% endif %}
+
+{% if sales %}<section class="card result-group"><div class="card-head"><h2>Invoices</h2></div>
+<table class="data"><thead><tr><th>No.</th><th>Date</th><th>Buyer</th><th>Truck</th><th class="num">Total</th><th>Status</th></tr></thead><tbody>
+{% for x in sales %}<tr class="link" data-href="/sales/{{ x.pk }}/"><td><a href="/sales/{{ x.pk }}/"><strong>{{ x.number }}</strong></a> <span class="small muted">{{ x.fy }}</span></td><td>{{ x.date|date:"d M Y" }}</td><td>{{ x.buyer.name }}</td><td>{{ x.vehicle_no }}</td><td class="num">₹{{ x.grand_total|inr }}</td><td>{% badge x.status %}</td></tr>{% endfor %}</tbody></table></section>{% endif %}
+
+{% if lots %}<section class="card result-group"><div class="card-head"><h2>Govt CMR lots</h2></div>
+<table class="data"><tbody>{% for x in lots %}<tr class="link" data-href="/cmr/{{ x.allotment_id }}/"><td><a href="/cmr/{{ x.allotment_id }}/"><strong>{{ x.lot_no }}</strong></a> · {{ x.allotment.order_no }}</td><td>{{ x.sent_on|date:"d M Y" }}</td><td class="num">{{ x.qty_qtl }} qtl</td><td>{% badge x.status %}</td></tr>{% endfor %}</tbody></table></section>{% endif %}
+{% endblock %}

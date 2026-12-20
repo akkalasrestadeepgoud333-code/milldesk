@@ -1,0 +1,11 @@
+{% extends "mill/base.html" %}
+{% block content %}
+<div class="card" style="max-width:560px">
+  <h1 style="font:var(--text-title2);font-weight:600">{{ title }}</h1>
+  <p class="muted" style="margin-top:var(--space-2)">{{ text }}</p>
+  <form method="post" class="form-actions" style="position:static;background:none">{% csrf_token %}
+    <a class="btn" href="{{ back }}">Cancel</a>
+    <button class="btn btn-primary" type="submit">{{ button }}</button>
+  </form>
+</div>
+{% endblock %}

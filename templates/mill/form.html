@@ -1,0 +1,33 @@
+{% extends "mill/base.html" %}{% load mill_tags %}
+{% block title %}{{ title }}{% endblock %}{% block topbar %}{{ title }}{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    {% if back %}<a class="crumb" href="{{ back }}">{% icon 'chevron-left' 16 %} Back</a>{% endif %}
+    <h1>{{ title }}</h1>{% if intro %}<p>{{ intro }}</p>{% endif %}
+  </div>
+  {% if obj and crud and is_manager %}
+    <a class="btn btn-plain" href="{% url crud.slug|add:'_delete' obj.pk %}" style="color:var(--red-text)">{% icon 'trash' 16 %} Delete</a>
+  {% endif %}
+</div>
+{% if bank %}
+<div class="card" style="margin-bottom:var(--space-5)">
+  <div class="kv">
+    <div><span>Account holder</span><strong>{{ bank.account_holder|default:bank.name }}</strong></div>
+    <div><span>Bank</span><strong>{{ bank.bank_name|default:"—" }}</strong></div>
+    <div><span>Account no.</span><strong class="tabular">{{ bank.account_no|default:"Missing" }}</strong></div>
+    <div><span>IFSC</span><strong>{{ bank.ifsc|default:"Missing" }}</strong></div>
+    <div><span>UPI</span><strong>{{ bank.upi_id|default:"—" }}</strong></div>
+  </div>
+</div>
+{% endif %}
+<form method="post" enctype="multipart/form-data" class="card" novalidate>
+  {% csrf_token %}
+  {% if form.non_field_errors %}<div class="form-errors">{{ form.non_field_errors|join:" " }}</div>{% endif %}
+  <div class="form-grid">{% include "mill/_fields.html" with fields=form %}</div>
+  <div class="form-actions">
+    <a class="btn" href="{{ back }}">Cancel</a>
+    <button class="btn btn-primary" type="submit">{% icon 'check' 16 %} Save</button>
+  </div>
+</form>
+{% endblock %}

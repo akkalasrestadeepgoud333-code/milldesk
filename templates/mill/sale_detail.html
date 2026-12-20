@@ -1,0 +1,46 @@
+{% extends "mill/base.html" %}{% load mill_tags %}
+{% block title %}Invoice {{ sale.number }}{% endblock %}{% block topbar %}Invoice {{ sale.number }}{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><a class="crumb" href="{% url 'sales_list' %}">{% icon 'chevron-left' 16 %} Invoices</a>
+    <h1>Invoice {{ sale.number }} {% badge sale.status %}</h1>
+    <p>{{ sale.doc_title }} · {{ sale.date|date:"j M Y" }} · <a href="{{ sale.buyer.get_absolute_url }}">{{ sale.buyer.name }}</a> · FY {{ sale.fy }}</p></div>
+  <div class="actions">
+    {% if whatsapp %}<a class="btn btn-wa" href="{{ whatsapp }}" target="_blank" rel="noopener">{% icon 'message' 16 %} Remind Buyer</a>{% endif %}
+    <a class="btn" href="{% url 'sale_print' sale.pk %}">{% icon 'printer' 16 %} Print</a>
+    <a class="btn" href="{% url 'sales_edit' sale.pk %}">{% icon 'pencil' 16 %} Edit</a>
+    {% if sale.balance > 0 %}<a class="btn btn-primary" href="{% url 'sale_receive' sale.pk %}">{% icon 'wallet' 16 %} Receive Payment</a>{% endif %}
+  </div>
+</div>
+{% if sale.needs_eway %}<div class="messages"><div class="msg warning">{% icon 'alert' 18 %}<span>Above ₹50,000 and no e-Way Bill number yet. Generate it on ewaybillgst.gov.in and add it with Edit.</span></div></div>{% endif %}
+<div class="stats">
+  <div class="stat"><div class="stat-label">Total</div><div class="stat-value">₹{{ sale.grand_total|inr }}</div><div class="stat-note">{{ sale.total_qtl|qtl }} qtl</div></div>
+  <div class="stat"><div class="stat-label">Received</div><div class="stat-value">₹{{ sale.received|inr }}</div><div class="stat-note {% if sale.is_overdue %}bad{% endif %}">{% if sale.balance > 0 %}₹{{ sale.balance|inr }} pending{% else %}Fully received{% endif %}</div></div>
+  <div class="stat"><div class="stat-label">Due date</div><div class="stat-value" style="font-size:1.375rem">{{ sale.due_date|date:"j M Y" }}</div><div class="stat-note {% if sale.is_overdue %}bad{% endif %}">{% if sale.is_overdue %}Overdue{% else %}{{ sale.buyer.credit_days }} days credit{% endif %}</div></div>
+</div>
+<section class="card card-flush">
+  <div class="card-head"><h2>Items</h2></div>
+  <div class="table-wrap" style="margin-top:var(--space-2)"><table class="data">
+    <thead><tr><th>Product</th><th>Details</th><th class="r">Bags</th><th class="qtl">Qtl</th><th class="money">Rate</th><th class="r">GST</th><th class="money">Amount</th></tr></thead>
+    <tbody>{% for it in items %}<tr><td><strong>{{ it.product }}</strong><div class="small muted">HSN {{ it.hsn }}</div></td><td class="small" style="white-space:pre-line">{{ it.description }}</td>
+      <td class="r">{{ it.bags|default:"—" }}</td><td class="qtl">{{ it.qty_qtl|qtl }}</td><td class="money">₹{{ it.rate_per_qtl|inr }}</td><td class="r">{{ it.gst_rate|floatformat:"-2" }}%</td><td class="money">₹{{ it.amount|inr }}</td></tr>{% endfor %}</tbody>
+    <tfoot><tr><td colspan="6">Total {% if sale.tax_total %}(incl. GST ₹{{ sale.tax_total|inr }}){% endif %}</td><td class="money">₹{{ sale.grand_total|inr }}</td></tr></tfoot>
+  </table></div>
+</section>
+<div class="grid grid-2" style="margin-top:var(--space-5)">
+  <section class="card"><div class="card-head"><h2>Dispatch</h2></div>
+    <div class="kv">
+      <div><span>Vehicle</span><strong>{{ sale.vehicle_no|default:"—" }}</strong></div>
+      <div><span>e-Way Bill</span><strong>{{ sale.eway_bill_no|default:"—" }}</strong></div>
+      <div><span>Transporter</span><strong>{{ sale.transporter|default:"—" }}</strong></div>
+      <div><span>Destination</span><strong>{{ sale.destination|default:"—" }}</strong></div>
+      {% if sale.sale_type == 'EXPORT' %}<div><span>Port</span><strong>{{ sale.port|default:"—" }}</strong></div>
+      <div><span>Shipping bill</span><strong>{{ sale.shipping_bill_no|default:"—" }}</strong></div>
+      <div><span>Container</span><strong>{{ sale.container_no|default:"—" }}</strong></div>{% endif %}
+    </div></section>
+  <section class="card card-flush"><div class="card-head"><h2>Payments received</h2></div>
+    {% if receipts %}<div class="table-wrap" style="margin-top:var(--space-2)"><table class="data"><tbody>
+      {% for r in receipts %}<tr><td>{{ r.date|date:"j M Y" }}</td><td>{{ r.get_mode_display }} {{ r.reference }}</td><td class="money">₹{{ r.amount|inr }}</td></tr>{% endfor %}
+    </tbody></table></div>{% else %}<div class="empty">Nothing received yet.</div>{% endif %}</section>
+</div>
+{% endblock %}

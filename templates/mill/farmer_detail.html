@@ -1,0 +1,47 @@
+{% extends "mill/base.html" %}{% load mill_tags %}
+{% block title %}{{ farmer.name }}{% endblock %}{% block topbar %}{{ farmer.name }}{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><a class="crumb" href="{% url 'farmers_list' %}">{% icon 'chevron-left' 16 %} Farmers</a>
+    <h1>{{ farmer.name }}</h1>
+    <p>{{ farmer.code }} · {{ farmer.get_kind_display }}{% if farmer.village %} · {{ farmer.village }}{% endif %}{% if farmer.mandal %}, {{ farmer.mandal }}{% endif %} · <a href="tel:{{ farmer.phone }}">{{ farmer.phone }}</a></p></div>
+  <div class="actions"><a class="btn" href="{% url 'farmers_edit' farmer.pk %}">{% icon 'pencil' 16 %} Edit</a>
+    {% if balance > 0 %}<a class="btn btn-tinted" href="{% url 'farmer_pay' farmer.pk %}">{% icon 'wallet' 16 %} Pay Farmer</a>{% endif %}
+    <a class="btn btn-primary" href="{% url 'purchases_new' %}?farmer={{ farmer.pk }}">{% icon 'truck' 16 %} New Inward</a></div>
+</div>
+<div class="stats">
+  <div class="stat"><div class="stat-label">Paddy supplied</div><div class="stat-value">{{ total_qtl|qtl }} <span class="small muted">qtl</span></div><div class="stat-note">{{ purchases|length }} slip{{ purchases|length|pluralize }}</div></div>
+  <div class="stat"><div class="stat-label">Total payable</div><div class="stat-value">₹{{ total_amount|short }}</div></div>
+  <div class="stat"><div class="stat-label">Paid</div><div class="stat-value">₹{{ paid|short }}</div></div>
+  <div class="stat"><div class="stat-label">Balance</div><div class="stat-value">₹{{ balance|inr }}</div></div>
+</div>
+<div class="grid grid-2">
+  <section class="card"><div class="card-head"><h2>Bank details</h2>{% if not farmer.bank_ready %}<span class="badge badge-orange">Incomplete</span>{% endif %}</div>
+    <div class="kv">
+      <div><span>Account holder</span><strong>{{ farmer.account_holder|default:farmer.name }}</strong></div>
+      <div><span>Bank</span><strong>{{ farmer.bank_name|default:"—" }}</strong></div>
+      <div><span>Account no.</span><strong class="tabular">{{ farmer.account_no|default:"—" }}</strong></div>
+      <div><span>IFSC</span><strong>{{ farmer.ifsc|default:"—" }}</strong></div>
+      <div><span>Branch</span><strong>{{ farmer.branch|default:"—" }}</strong></div>
+      <div><span>UPI</span><strong>{{ farmer.upi_id|default:"—" }}</strong></div>
+    </div></section>
+  <section class="card"><div class="card-head"><h2>Other details</h2></div>
+    <div class="kv">
+      <div><span>Father / husband</span><strong>{{ farmer.father_name|default:"—" }}</strong></div>
+      <div><span>Other phone</span><strong>{{ farmer.alt_phone|default:"—" }}</strong></div>
+      <div><span>Aadhaar</span><strong>{% if farmer.aadhaar_last4 %}XXXX XXXX {{ farmer.aadhaar_last4 }}{% else %}—{% endif %}</strong></div>
+      <div><span>Land</span><strong>{% if farmer.land_acres %}{{ farmer.land_acres }} acres{% else %}—{% endif %}</strong></div>
+      <div><span>Address</span><strong>{{ farmer.address|linebreaksbr|default:"—" }}</strong></div>
+      <div><span>Notes</span><strong>{{ farmer.notes|default:"—" }}</strong></div>
+    </div></section>
+</div>
+<section class="card card-flush" style="margin-top:var(--space-5)"><div class="card-head"><h2>Paddy slips</h2></div>
+  {% if purchases %}<div class="table-wrap" style="margin-top:var(--space-2)"><table class="data">
+    <thead><tr><th>Slip</th><th>Date</th><th>Variety</th><th class="qtl">Qtl</th><th class="money">Rate</th><th class="money">Payable</th><th class="money">Pending</th><th>Due</th><th>Status</th></tr></thead>
+    <tbody>{% for p in purchases %}<tr class="link" data-href="{{ p.get_absolute_url }}"><td><a class="row-link" href="{{ p.get_absolute_url }}">{{ p.number }}</a></td><td>{{ p.date|date:"j M Y" }}</td><td>{{ p.variety }}</td>
+      <td class="qtl">{{ p.final_qtl|qtl }}</td><td class="money">₹{{ p.rate_per_qtl|inr0 }}</td><td class="money">₹{{ p.net_payable|inr }}</td><td class="money">{% if p.balance > 0 %}₹{{ p.balance|inr }}{% else %}—{% endif %}</td><td>{{ p.due_date|date:"j M" }}</td><td>{% badge p.status %}</td></tr>{% endfor %}</tbody>
+  </table></div>{% else %}<div class="empty">No paddy received from {{ farmer.name }} yet.</div>{% endif %}</section>
+{% if payments %}<section class="card card-flush" style="margin-top:var(--space-5)"><div class="card-head"><h2>Payments</h2></div>
+  <div class="table-wrap" style="margin-top:var(--space-2)"><table class="data"><thead><tr><th>Date</th><th>Slip</th><th>Mode</th><th>UTR / cheque</th><th class="money">Amount</th></tr></thead>
+  <tbody>{% for pay in payments %}<tr><td>{{ pay.date|date:"j M Y" }}</td><td>{{ pay.purchase.number }}</td><td>{{ pay.get_mode_display }}</td><td>{{ pay.reference|default:"—" }}</td><td class="money">₹{{ pay.amount|inr }}</td></tr>{% endfor %}</tbody></table></div></section>{% endif %}
+{% endblock %}

@@ -1,0 +1,39 @@
+{% extends "mill/base.html" %}{% load mill_tags %}
+{% block title %}Farmer payments{% endblock %}{% block topbar %}Farmer payments{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><h1>Farmer payments</h1><p>Everyone whose buffer period ends by the date you pick — with bank details, ready to pay.</p></div>
+  <div class="actions">
+    <a class="btn" href="{% url 'payments_list' %}">Payment history</a>
+    <a class="btn btn-primary" href="?upto={{ upto|date:'Y-m-d' }}&export=csv">{% icon 'download' 16 %} Download for Bank</a>
+  </div>
+</div>
+<div class="stats">
+  <div class="stat"><div class="stat-label">Due by {{ upto|date:"j M Y" }}</div><div class="stat-value">₹{{ total|inr }}</div><div class="stat-note">{{ groups|length }} farmer{{ groups|length|pluralize }} · {{ slip_count }} slip{{ slip_count|pluralize }}</div></div>
+  {% if missing_bank %}<div class="stat"><div class="stat-label">Bank details missing</div><div class="stat-value" style="color:var(--orange-text)">{{ missing_bank|length }}</div><div class="stat-note">Add them before paying</div></div>{% endif %}
+</div>
+<div class="card card-flush">
+  <form class="toolbar" method="get">
+    <label>Show payments due on or before&nbsp;<input type="date" name="upto" value="{{ upto|date:'Y-m-d' }}" onchange="this.form.submit()" style="width:auto"></label>
+    <span class="segmented">
+      <a href="?upto={% now 'Y-m-d' %}">Today</a>
+    </span>
+  </form>
+  {% if groups %}<div class="table-wrap"><table class="data">
+    <thead><tr><th>Oldest due</th><th>Farmer</th><th>Slips</th><th>Bank</th><th>Account</th><th>IFSC</th><th class="money">Amount</th><th></th></tr></thead>
+    <tbody>{% for g in groups %}<tr>
+      <td>{% if g.oldest|date:"Ymd" < today_str %}<span class="badge badge-red">{{ g.oldest|date:"j M" }}</span>{% else %}{{ g.oldest|date:"j M" }}{% endif %}</td>
+      <td><a class="row-link" href="{{ g.farmer.get_absolute_url }}">{{ g.farmer.name }}</a><div class="small muted">{{ g.farmer.code }} · {{ g.farmer.village }}</div></td>
+      <td class="small">{% for p, bal in g.slips %}<a href="{{ p.get_absolute_url }}">{{ p.number }}</a>{% if not forloop.last %}, {% endif %}{% endfor %}</td>
+      <td>{{ g.farmer.bank_name|default:"—" }}</td>
+      <td class="tabular">{% if g.farmer.account_no %}{{ g.farmer.account_no }}{% else %}<a href="{% url 'farmers_edit' g.farmer.pk %}?next={{ request.get_full_path|urlencode }}" style="color:var(--orange-text)">Add</a>{% endif %}</td>
+      <td>{{ g.farmer.ifsc|default:"—" }}</td>
+      <td class="money"><strong>₹{{ g.total|inr }}</strong></td>
+      <td><a class="btn btn-tinted" href="{% url 'farmer_pay' g.farmer.pk %}?upto={{ upto|date:'Y-m-d' }}">Paid</a></td>
+    </tr>{% endfor %}</tbody>
+    <tfoot><tr><td colspan="6">Total · {{ groups|length }} farmer{{ groups|length|pluralize }}, {{ slip_count }} slip{{ slip_count|pluralize }}</td><td class="money">₹{{ total|inr }}</td><td></td></tr></tfoot>
+  </table></div>
+  {% else %}<div class="empty"><strong>Nothing due</strong>No farmer payments are due by {{ upto|date:"j M Y" }}.</div>{% endif %}
+</div>
+<p class="small muted" style="margin-top:var(--space-4)">Pay through your bank (NEFT/RTGS or bulk upload from the downloaded file), then press <b>Paid</b> on each farmer to record the UTR number. One transfer covers all their slips. The farmer gets a WhatsApp confirmation with one tap.</p>
+{% endblock %}

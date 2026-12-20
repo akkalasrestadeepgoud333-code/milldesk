@@ -1,0 +1,52 @@
+{% extends "mill/base.html" %}{% load mill_tags %}
+{% block title %}CMR {{ a.order_no }}{% endblock %}{% block topbar %}CMR {{ a.order_no }}{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><a class="crumb" href="{% url 'cmr_list' %}">{% icon 'chevron-left' 16 %} Govt CMR</a>
+    <h1>{{ a.order_no }} {% badge a.status %}</h1>
+    <p>{{ a.season }} · {{ a.agency }} · {{ a.get_rice_type_display }} at {{ a.outturn_pct|floatformat:"-2" }}% outturn{% if a.variety %} · {{ a.variety }}{% endif %}</p></div>
+  <div class="actions"><a class="btn" href="{% url 'cmr_edit' a.pk %}">{% icon 'pencil' 16 %} Edit</a>
+    <a class="btn btn-primary" href="{% url 'delivery_new' a.pk %}">{% icon 'truck' 16 %} Send Lot for Quality Check</a></div>
+</div>
+<div class="stats">
+  <div class="stat"><div class="stat-label">Paddy allotted / received</div><div class="stat-value">{{ a.paddy_received_qtl|qtl }} <span class="small muted">/ {{ a.paddy_allotted_qtl|qtl }} qtl</span></div></div>
+  <div class="stat"><div class="stat-label">Rice to deliver</div><div class="stat-value">{{ a.rice_due_qtl|qtl }} <span class="small muted">qtl</span></div><div class="stat-note">{{ a.outturn_pct|floatformat:"-2" }}% of paddy</div></div>
+  <div class="stat"><div class="stat-label">Accepted by FCI</div><div class="stat-value">{{ a.rice_accepted_qtl|qtl }} <span class="small muted">qtl</span></div>
+    <div class="progress" style="margin-top:var(--space-2)"><span style="width:{{ a.progress_pct }}%"></span></div><div class="stat-note">{{ a.progress_pct }}% done</div></div>
+  <div class="stat"><div class="stat-label">Still to deliver</div><div class="stat-value">{{ a.rice_balance_qtl|qtl }} <span class="small muted">qtl</span></div>
+    <div class="stat-note">{% if a.rice_in_inspection_qtl %}{{ a.rice_in_inspection_qtl|qtl }} qtl in inspection · {% endif %}{% if a.delivery_due %}deadline {{ a.delivery_due|date:"j M Y" }}{% endif %}</div></div>
+</div>
+
+<section class="card card-flush">
+  <div class="card-head"><h2>Lots sent for quality check</h2></div>
+  {% if deliveries %}<div class="table-wrap" style="margin-top:var(--space-2)"><table class="data">
+    <thead><tr><th>Lot</th><th>Sent</th><th>Depot</th><th class="qtl">Sent qtl</th><th>FRK</th><th>Result</th><th class="qtl">Accepted</th><th>ACK / reason</th><th></th></tr></thead>
+    <tbody>{% for d in deliveries %}<tr>
+      <td><strong>{{ d.lot_no }}</strong>{% if d.redelivery_of %}<div class="small muted">replaces {{ d.redelivery_of.lot_no }}</div>{% endif %}</td>
+      <td>{{ d.sent_on|date:"j M" }}<div class="small muted">{% if d.status == 'SENT' or d.status == 'INSPECT' %}waiting {{ d.days_waiting }} d{% else %}{{ d.days_waiting }} d to result{% endif %}</div></td>
+      <td>{{ d.depot }}</td><td class="qtl">{{ d.qty_qtl|qtl }}</td><td>{{ d.frk_blended|yesno:"Yes,No" }}</td>
+      <td>{% badge d.status %}</td><td class="qtl">{{ d.accepted_qtl|qtl|default:"—" }}</td>
+      <td class="small">{% if d.status == 'REJECTED' %}<span style="color:var(--red-text)">{{ d.rejection_reason }}</span>{% else %}{{ d.ack_no|default:"—" }}{% endif %}
+        {% if d.moisture_pct or d.broken_pct %}<div class="muted">Moist {{ d.moisture_pct|default:"—" }}% · Broken {{ d.broken_pct|default:"—" }}%</div>{% endif %}</td>
+      <td class="r"><a class="btn btn-tinted" href="{% url 'delivery_edit' d.pk %}">{% if d.status == 'SENT' or d.status == 'INSPECT' %}Record Result{% else %}Edit{% endif %}</a>
+        {% if d.status == 'REJECTED' and not d.redeliveries.exists %}<a class="btn" href="{% url 'delivery_new' a.pk %}?redeliver={{ d.pk }}">Re-deliver</a>{% endif %}</td>
+    </tr>{% endfor %}</tbody>
+  </table></div>{% else %}<div class="empty"><strong>No lots sent yet</strong>Use “Send Lot for Quality Check” when a truck leaves for the FCI depot.</div>{% endif %}
+</section>
+
+<div class="grid grid-2" style="margin-top:var(--space-5)">
+  <section class="card"><div class="card-head"><h2>Allotment</h2></div>
+    <div class="kv">
+      <div><span>Order date</span><strong>{{ a.order_date|date:"j M Y" }}</strong></div>
+      <div><span>Milling charge</span><strong>₹{{ a.milling_charge_per_qtl|inr }}/qtl</strong></div>
+      <div><span>Bank guarantee</span><strong>₹{{ a.bank_guarantee_amount|inr0 }}</strong></div>
+      <div><span>BG expires</span><strong>{{ a.bank_guarantee_expiry|date:"j M Y"|default:"—" }}</strong></div>
+      <div><span>Milling income so far</span><strong>₹{{ a.milling_income|inr }}</strong></div>
+    </div>
+    {% if a.notes %}<p class="muted" style="margin-top:var(--space-4)">{{ a.notes }}</p>{% endif %}</section>
+  <section class="card card-flush"><div class="card-head"><h2>Govt paddy received</h2><a class="btn btn-plain" href="{% url 'purchases_new' %}">{% icon 'plus' 14 %} Inward</a></div>
+    {% if purchases %}<div class="table-wrap" style="margin-top:var(--space-2)"><table class="data"><tbody>
+      {% for p in purchases %}<tr class="link" data-href="{{ p.get_absolute_url }}"><td><a class="row-link" href="{{ p.get_absolute_url }}">{{ p.number }}</a></td><td>{{ p.date|date:"j M" }}</td><td>{{ p.variety }}</td><td class="qtl">{{ p.final_qtl|qtl }} qtl</td></tr>{% endfor %}
+    </tbody></table></div>{% else %}<div class="empty">Record govt paddy on “New inward” with source “Govt CMR paddy”.</div>{% endif %}</section>
+</div>
+{% endblock %}

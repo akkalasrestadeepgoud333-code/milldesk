@@ -1,0 +1,26 @@
+{% extends "mill/base.html" %}{% load mill_tags %}
+{% block title %}{{ lab.name }}{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><a class="crumb" href="{% url 'labour' %}">{% icon 'chevron-left' 16 %} Labour</a><h1>{{ lab.name }}</h1>
+    <p>{{ lab.get_pay_type_display }} · ₹{{ lab.rate|inr0 }}{% if lab.gang %} · {{ lab.gang }}{% endif %}{% if lab.phone %} · <a href="tel:{{ lab.phone }}">{{ lab.phone }}</a>{% endif %}</p></div>
+  <div class="actions"><a class="btn" href="{% url 'labourers_edit' lab.pk %}">{% icon 'pencil' 16 %} Edit</a>
+    <a class="btn" href="{% url 'work_new' %}?labourer={{ lab.pk }}">Record Work</a>
+    <a class="btn btn-primary" href="{% url 'labour_pay' %}?labourer={{ lab.pk }}">{% icon 'wallet' 16 %} Pay</a></div>
+</div>
+<div class="stats">
+  <div class="stat"><div class="stat-label">Earned</div><div class="stat-value">₹{{ lab.earned|inr0 }}</div></div>
+  <div class="stat"><div class="stat-label">Paid</div><div class="stat-value">₹{{ lab.paid|inr0 }}</div></div>
+  <div class="stat"><div class="stat-label">Owed</div><div class="stat-value">₹{{ lab.balance|inr0 }}</div></div>
+</div>
+<div class="grid grid-2">
+  <section class="card card-flush"><div class="card-head"><h2>Work</h2></div>
+    {% if works %}<div class="table-wrap" style="margin-top:var(--space-2)"><table class="data"><tbody>
+    {% for w in works %}<tr><td>{{ w.date|date:"j M Y" }}</td><td>{{ w.get_work_display }}</td><td class="r">{% if w.bags %}{{ w.bags }} bags{% else %}{{ w.days }} d{% endif %}</td><td class="money">₹{{ w.amount|inr0 }}</td></tr>{% endfor %}
+    </tbody></table></div>{% else %}<div class="empty">No work yet.</div>{% endif %}</section>
+  <section class="card card-flush"><div class="card-head"><h2>Payments</h2></div>
+    {% if payments %}<div class="table-wrap" style="margin-top:var(--space-2)"><table class="data"><tbody>
+    {% for p in payments %}<tr><td>{{ p.date|date:"j M Y" }}</td><td>{{ p.get_mode_display }}</td><td class="money">₹{{ p.amount|inr0 }}</td></tr>{% endfor %}
+    </tbody></table></div>{% else %}<div class="empty">No payments yet.</div>{% endif %}</section>
+</div>
+{% endblock %}

@@ -1,0 +1,10 @@
+{% for field in fields %}
+  {% if field.is_hidden %}{{ field }}{% else %}
+  <div class="field{% if field.field.widget.input_type == 'checkbox' %} check{% endif %}{% if field.errors %} has-error{% endif %}{% if field.field.widget.attrs.rows or field.name in wide %} wide{% endif %}" id="f-{{ field.name }}">
+    {% if field.field.widget.input_type == 'checkbox' %}{{ field }}{{ field.label_tag }}{% else %}
+    {{ field.label_tag }}{{ field }}{% endif %}
+    {% if field.help_text %}<div class="help">{{ field.help_text }}</div>{% endif %}
+    {% if field.errors %}<div class="errors">{{ field.errors|join:" " }}</div>{% endif %}
+  </div>
+  {% endif %}
+{% endfor %}

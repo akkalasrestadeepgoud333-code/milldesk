@@ -1,0 +1,45 @@
+{% extends "mill/base.html" %}{% load mill_tags %}
+{% block title %}Day book{% endblock %}{% block topbar %}Day book{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><h1>Day book</h1><p>Everything that happened on {{ day|date:"l, j F Y" }}.</p></div>
+  <form class="actions" method="get">
+    <a class="btn" href="?day={{ prev|date:'Y-m-d' }}" aria-label="Previous day">{% icon 'chevron-left' 16 %}</a>
+    <input type="date" name="day" value="{{ day|date:'Y-m-d' }}" onchange="this.form.submit()" style="width:auto" aria-label="Day">
+    <a class="btn" href="?day={{ next|date:'Y-m-d' }}" aria-label="Next day">{% icon 'chevron-right' 16 %}</a>
+    <button class="btn" type="button" onclick="print()">{% icon 'printer' 16 %} Print</button>
+  </form>
+</div>
+<div class="stats">
+  <div class="stat"><div class="stat-label">Cash paid out</div><div class="stat-value">₹{{ cash_out|inr0 }}</div></div>
+  <div class="stat"><div class="stat-label">Cash received</div><div class="stat-value">₹{{ cash_in|inr0 }}</div></div>
+</div>
+<div class="grid grid-2">
+  {% if purchases %}<section class="card card-flush"><div class="card-head"><h2>Paddy inward</h2></div><div class="table-wrap" style="margin-top:var(--space-2)"><table class="data"><tbody>
+    {% for p in purchases %}<tr class="link" data-href="{{ p.get_absolute_url }}"><td><a class="row-link" href="{{ p.get_absolute_url }}">{{ p.number }}</a></td><td>{% if p.farmer %}{{ p.farmer.name }}{% else %}CMR{% endif %}</td><td>{{ p.variety }}</td><td class="qtl">{{ p.final_qtl|qtl }} qtl</td><td class="money">₹{{ p.net_payable|inr0 }}</td></tr>{% endfor %}
+  </tbody></table></div></section>{% endif %}
+  {% if payments %}<section class="card card-flush"><div class="card-head"><h2>Paid to farmers</h2></div><div class="table-wrap" style="margin-top:var(--space-2)"><table class="data"><tbody>
+    {% for pay in payments %}<tr><td>{{ pay.purchase.farmer.name }}</td><td>{{ pay.purchase.number }}</td><td>{{ pay.get_mode_display }}</td><td class="money">₹{{ pay.amount|inr0 }}</td></tr>{% endfor %}
+  </tbody></table></div></section>{% endif %}
+  {% if sales %}<section class="card card-flush"><div class="card-head"><h2>Invoices</h2></div><div class="table-wrap" style="margin-top:var(--space-2)"><table class="data"><tbody>
+    {% for sl in sales %}<tr class="link" data-href="{{ sl.get_absolute_url }}"><td><a class="row-link" href="{{ sl.get_absolute_url }}">No. {{ sl.number }}</a></td><td>{{ sl.buyer.name }}</td><td class="money">₹{{ sl.grand_total|inr0 }}</td></tr>{% endfor %}
+  </tbody></table></div></section>{% endif %}
+  {% if receipts %}<section class="card card-flush"><div class="card-head"><h2>Received from buyers</h2></div><div class="table-wrap" style="margin-top:var(--space-2)"><table class="data"><tbody>
+    {% for r in receipts %}<tr><td>{{ r.sale.buyer.name }}</td><td>Inv {{ r.sale.number }}</td><td>{{ r.get_mode_display }}</td><td class="money">₹{{ r.amount|inr0 }}</td></tr>{% endfor %}
+  </tbody></table></div></section>{% endif %}
+  {% if batches %}<section class="card card-flush"><div class="card-head"><h2>Milling</h2></div><div class="table-wrap" style="margin-top:var(--space-2)"><table class="data"><tbody>
+    {% for b in batches %}<tr class="link" data-href="{{ b.get_absolute_url }}"><td><a class="row-link" href="{{ b.get_absolute_url }}">{{ b.number }}</a></td><td>{{ b.variety }}</td><td class="qtl">{{ b.paddy_qtl|qtl }} qtl</td><td class="r">{{ b.outturn_pct }}%</td></tr>{% endfor %}
+  </tbody></table></div></section>{% endif %}
+  {% if deliveries %}<section class="card card-flush"><div class="card-head"><h2>Sent to govt</h2></div><div class="table-wrap" style="margin-top:var(--space-2)"><table class="data"><tbody>
+    {% for d in deliveries %}<tr><td>Lot {{ d.lot_no }}</td><td>{{ d.depot }}</td><td class="qtl">{{ d.qty_qtl|qtl }} qtl</td><td>{% badge d.status %}</td></tr>{% endfor %}
+  </tbody></table></div></section>{% endif %}
+  {% if expenses %}<section class="card card-flush"><div class="card-head"><h2>Expenses</h2></div><div class="table-wrap" style="margin-top:var(--space-2)"><table class="data"><tbody>
+    {% for e in expenses %}<tr><td>{{ e.get_category_display }}</td><td>{{ e.description }}</td><td class="money">₹{{ e.amount|inr0 }}</td></tr>{% endfor %}
+  </tbody></table></div></section>{% endif %}
+  {% if labour %}<section class="card card-flush"><div class="card-head"><h2>Labour</h2></div><div class="table-wrap" style="margin-top:var(--space-2)"><table class="data"><tbody>
+    {% for w in labour %}<tr><td>{{ w.labourer.name }}</td><td>{{ w.get_work_display }}</td><td class="r">{% if w.bags %}{{ w.bags }} bags{% else %}{{ w.days }} d{% endif %}</td><td class="money">₹{{ w.amount|inr0 }}</td></tr>{% endfor %}
+  </tbody></table></div></section>{% endif %}
+</div>
+{% if not purchases and not payments and not sales and not receipts and not batches and not expenses and not labour and not deliveries %}
+<div class="card empty"><strong>Nothing recorded</strong>No entries on this day.</div>{% endif %}
+{% endblock %}
