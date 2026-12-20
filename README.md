@@ -17,6 +17,18 @@ MillDesk covers paddy inward, farmer payments, milling, government CMR quality c
 
 **Demo:** `demo.bat` opens a separate copy with two months of sample data (password `demo1234` for the `manager`, `clerk` and `owner` logins). It never touches the real books.
 
+## Online demo for review (free, PythonAnywhere)
+
+1. Sign up for a free **Beginner** account at pythonanywhere.com.
+2. **Account → API token → Create a new API token** (this lets the setup create the website for you).
+3. Open **Consoles → Bash** and paste:
+   ```
+   git clone https://github.com/akkalasrestadeepgoud333-code/milldesk.git && bash milldesk/deploy/pythonanywhere.sh
+   ```
+4. In about 5 minutes it prints your link: `https://<your-username>.pythonanywhere.com`
+
+Free websites pause after a month. Log in and press **"Run until 1 month from today"** on the Web tab to keep it going. To update after changes: `cd ~/milldesk && git pull`, then Reload on the Web tab.
+
 ## 2. Who sees what
 
 | Login | Sees | Can't |
