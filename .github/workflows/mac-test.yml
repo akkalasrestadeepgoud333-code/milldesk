@@ -1,0 +1,49 @@
+name: Mac test
+on:
+  push:
+    branches: [mac-test]
+permissions:
+  contents: read
+jobs:
+  mac:
+    runs-on: macos-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.12", "3.14"]
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Download ZIP and run the Mac steps
+        run: |
+          sw_vers
+          python3 --version
+          curl -sSfL -o milldesk.zip https://github.com/${{ github.repository }}/archive/refs/heads/main.zip
+          unzip -q milldesk.zip
+          cd milldesk-main
+          python3 -m venv venv
+          source venv/bin/activate
+          pip install -r requirements.txt
+          export MILLDESK_DB=demo
+          python manage.py migrate
+          python manage.py seed_demo
+          python -m waitress --listen=127.0.0.1:8001 config.wsgi:application &
+          for i in $(seq 20); do curl -s -o /dev/null http://localhost:8001/ && break; sleep 1; done
+          cat > check.py <<'E'
+          import re, sys, http.cookiejar as c, urllib.parse as p, urllib.request as r
+          bad = 0
+          for user in ("manager", "clerk", "owner"):
+              o = r.build_opener(r.HTTPCookieProcessor(c.CookieJar()))
+              x = o.open("http://localhost:8001/", timeout=10)
+              h, u = x.read().decode(), x.geturl()
+              t = re.search(r'name="csrfmiddlewaretoken" value="([^"]+)"', h).group(1)
+              d = p.urlencode({"username": user, "password": "demo1234", "csrfmiddlewaretoken": t}).encode()
+              y = o.open(r.Request(u, d, {"Referer": u}), timeout=10)
+              ok = y.status == 200 and 'name="password"' not in y.read().decode()
+              print(user, y.status, y.geturl(), "LOGGED IN" if ok else "LOGIN FAILED")
+              bad += not ok
+          sys.exit(bad)
+          E
+          python check.py
