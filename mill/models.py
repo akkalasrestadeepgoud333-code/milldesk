@@ -97,6 +97,18 @@ class CompanyProfile(models.Model):
         max_length=2, choices=[("te", "Telugu"), ("en", "English")], default="te",
     )
 
+    # Market prices
+    market_api_key = models.CharField(
+        "Market price key (free)", max_length=100, blank=True,
+        help_text="Free from data.gov.in: register, open My Account, and copy the API key here.",
+    )
+    market_place = models.CharField("Market to follow", max_length=60, default="Wanaparthy")
+    auto_rates = models.BooleanField(
+        "Set paddy rates from the market automatically", default=True,
+    )
+    market_checked_at = models.DateTimeField(null=True, blank=True, editable=False)
+    market_error = models.CharField(max_length=200, blank=True, editable=False)
+
     class Meta:
         verbose_name = "Company settings"
         verbose_name_plural = "Company settings"
@@ -120,6 +132,14 @@ class PaddyVariety(models.Model):
     msp_rate = models.DecimalField("Govt MSP ₹/qtl", max_digits=10, decimal_places=2, default=D0, validators=POS)
     bonus_rate = models.DecimalField("State bonus ₹/qtl", max_digits=10, decimal_places=2, default=D0, validators=POS)
     usual_rate = models.DecimalField("Usual buying rate ₹/qtl", max_digits=10, decimal_places=2, default=D0, validators=POS)
+    market_names = models.CharField(
+        "Name in the market list", max_length=120, blank=True,
+        help_text="Part of the name used by the government market, e.g. RNR. Separate several with commas. Empty: no automatic rate.",
+    )
+    market_adjust = models.DecimalField(
+        "Add to market price ₹/qtl", max_digits=8, decimal_places=2, default=D0,
+        help_text="Use a minus to pay below the market, e.g. -50.",
+    )
     active = models.BooleanField(default=True)
     notes = models.CharField(max_length=200, blank=True)
 
@@ -152,6 +172,49 @@ class Product(models.Model):
 
     def __str__(self):
         return self.name
+
+
+class DailyRate(Stamped):
+    """The mill's own announced rate for one day: buying (a paddy variety) or selling (a product)."""
+    SOURCE = [("MANUAL", "Typed by staff"), ("MARKET", "From the market")]
+    date = models.DateField(default=timezone.localdate)
+    variety = models.ForeignKey(PaddyVariety, null=True, blank=True, on_delete=models.CASCADE, related_name="daily_rates")
+    product = models.ForeignKey(Product, null=True, blank=True, on_delete=models.CASCADE, related_name="daily_rates")
+    rate = models.DecimalField("Rate ₹/qtl", max_digits=10, decimal_places=2, validators=POS)
+    source = models.CharField(max_length=6, choices=SOURCE, default="MANUAL")
+    market_date = models.DateField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-date", "-id"]
+        constraints = [
+            models.UniqueConstraint(fields=["date", "variety"], name="one_rate_per_variety_per_day"),
+            models.UniqueConstraint(fields=["date", "product"], name="one_rate_per_product_per_day"),
+            models.CheckConstraint(name="rate_is_for_variety_or_product",
+                                   condition=models.Q(variety__isnull=False, product__isnull=True)
+                                   | models.Q(variety__isnull=True, product__isnull=False)),
+        ]
+
+    def __str__(self):
+        return f"{self.variety or self.product} ₹{self.rate} ({self.date})"
+
+
+class MarketPrice(models.Model):
+    """One line of the government's daily market list (Agmarknet)."""
+    date = models.DateField()
+    market = models.CharField(max_length=80)
+    district = models.CharField(max_length=60)
+    variety = models.CharField(max_length=80)
+    grade = models.CharField(max_length=40, blank=True)
+    min_price = models.DecimalField("Lowest ₹/qtl", max_digits=10, decimal_places=2)
+    max_price = models.DecimalField("Highest ₹/qtl", max_digits=10, decimal_places=2)
+    modal_price = models.DecimalField("Most common ₹/qtl", max_digits=10, decimal_places=2)
+
+    class Meta:
+        ordering = ["-date", "market", "variety"]
+        constraints = [models.UniqueConstraint(fields=["date", "market", "variety", "grade"], name="one_price_per_market_line")]
+
+    def __str__(self):
+        return f"{self.market} {self.variety} ₹{self.modal_price} ({self.date})"
 
 
 class Farmer(Stamped):

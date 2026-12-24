@@ -1,0 +1,33 @@
+/* Today's rate board (staff dashboard + owner app) */
+.rates { background: var(--surface); border-radius: var(--radius-lg); padding: var(--space-4) var(--space-5); margin-bottom: var(--space-5);
+  border: 1.5px solid transparent; }
+.rates.on { border-color: color-mix(in srgb, var(--green) 45%, transparent);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--green) 9%, var(--surface)), var(--surface)); }
+.rates-head { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2) var(--space-3); }
+.rates-head h2 { font: var(--text-title3); font-weight: 600; margin: 0; }
+.rates-when { font: var(--text-footnote); color: var(--label-secondary); flex: 1; min-width: 120px; }
+.rates-light { width: 12px; height: 12px; border-radius: 50%; background: var(--gray-3); flex: none; }
+.rates.on .rates-light { background: var(--green); animation: rate-blink 1.6s ease-in-out infinite; }
+@keyframes rate-blink {
+  0%, 100% { opacity: 1; box-shadow: 0 0 0 0 color-mix(in srgb, var(--green) 55%, transparent); }
+  50% { opacity: 0.35; box-shadow: 0 0 0 7px transparent; }
+}
+.rates h3 { font: var(--text-footnote); font-weight: 600; color: var(--label-secondary); margin: var(--space-4) 0 var(--space-2); }
+.rates-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: var(--space-3) var(--space-4); }
+.rate-name { font: var(--text-footnote); color: var(--label-secondary); }
+.rate-value { font: 600 1.375rem/1.25 var(--font-sans); font-variant-numeric: tabular-nums; color: var(--label); }
+.rate-note { font: var(--text-footnote); color: var(--label-secondary); }
+.rate-note.up { color: var(--green-text); font-weight: 600; } .rate-note.down { color: var(--red-text); font-weight: 600; }
+.rate.old .rate-value { color: var(--label-secondary); }
+@media (prefers-reduced-motion: reduce) { .rates.on .rates-light { animation: none; } }
+.rate-line { display: flex; align-items: center; gap: var(--space-3); }
+.rate-value { border-radius: 6px; }
+.rate-value.changed { animation: rate-changed 2.4s ease-out 1; }
+@keyframes rate-changed { 0%, 35% { background: color-mix(in srgb, var(--green) 38%, transparent); box-shadow: 0 0 0 4px color-mix(in srgb, var(--green) 38%, transparent); } }
+.spark polyline { fill: none; stroke: var(--gray); stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+.spark.up polyline { stroke: var(--green-text); } .spark.down polyline { stroke: var(--red-text); }
+.market { margin-top: var(--space-4); padding-top: 1px; border-top: 0.5px solid var(--separator); }
+.market-live { display: inline-block; padding: 1px 7px; border-radius: 999px; background: var(--destructive); color: #fff; font-weight: 600; animation: live-blink 1.6s ease-in-out infinite; }
+.market-date { font-weight: 400; }
+@keyframes live-blink { 50% { opacity: 0.45; } }
+@media (prefers-reduced-motion: reduce) { .market-live, .rate-value.changed { animation: none; } }

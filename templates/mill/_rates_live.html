@@ -1,0 +1,15 @@
+<div id="rates-live" data-url="{% url 'rates_board' %}{% if owner %}?owner=1{% endif %}">{% include "mill/_rates.html" %}</div>
+<script>
+  // Pick up new rates from the market or another phone, without reloading. A changed price glows once.
+  (() => { const box = document.getElementById('rates-live'); let last = null;
+    const values = () => Object.fromEntries([...box.querySelectorAll('[data-k]')].map(e => [e.dataset.k, e.textContent]));
+    async function check() {
+      if (document.hidden || box.contains(document.activeElement)) return;
+      try { const r = await fetch(box.dataset.url); if (!r.ok || r.redirected) return;
+        const html = await r.text(); if (html === last) return;
+        const old = values(); box.innerHTML = html; last = html;
+        box.querySelectorAll('[data-k]').forEach(e => { if (old[e.dataset.k] !== e.textContent) e.classList.add('changed'); });
+      } catch (e) { /* offline blip: try again next time */ }
+    }
+    setInterval(check, 30000); document.addEventListener('visibilitychange', check); })();
+</script>

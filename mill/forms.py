@@ -1,6 +1,8 @@
+import re
 from decimal import Decimal
 
 from django import forms
+from django.conf import settings
 from django.contrib.auth.models import Group, User
 from django.db.models import Q
 from django.forms import inlineformset_factory
@@ -17,10 +19,12 @@ class LookupWidget(forms.Widget):
     def __init__(self, kind, placeholder="", new_label="", attrs=None):
         super().__init__(attrs)
         self.kind, self.placeholder, self.new_label, self.typed = kind, placeholder, new_label, ""
+        self.is_new = False  # the person pressed "Add as new", even if someone has the same name
 
     def value_from_datadict(self, data, files, name):
         self.typed = (data.get(name + "_text") or "").strip()
-        return data.get(name) or None
+        self.is_new = bool(self.new_label) and data.get(name + "_new") == "1"
+        return None if self.is_new else data.get(name) or None
 
     def render(self, name, value, attrs=None, renderer=None):
         from .lookup import KINDS
@@ -35,10 +39,13 @@ class LookupWidget(forms.Widget):
             '<div class="lookup" data-kind="{}" data-new="{}">'
             '<input type="text" id="{}" name="{}_text" value="{}" placeholder="{}" autocomplete="off" spellcheck="false" '
             'role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="{}_list">'
-            '<input type="hidden" name="{}" value="{}">'
+            '<input type="hidden" name="{}" value="{}" data-id>'
+            '<input type="hidden" name="{}_new" value="{}" data-flag>'
+            '<button type="button" class="lookup-add">+ {}</button>'
             '<ul class="lookup-list" id="{}_list" role="listbox" hidden></ul>'
             '<div class="lookup-info" aria-live="polite">{}{}</div></div>',
-            self.kind, self.new_label, id_, name, text, self.placeholder, id_, name, obj.pk if obj else "", id_, sub, warn)
+            self.kind, self.new_label, id_, name, text, self.placeholder, id_, name, obj.pk if obj else "",
+            name, "1" if self.is_new else "", self.new_label, id_, sub, warn)
 
 
 EMPTY_LABELS = {"broker": "No broker (direct)", "cmr_allotment": "Choose allotment", "redelivery_of": "Not a re-delivery",
@@ -119,9 +126,30 @@ def clean_mobile(raw):
     digits = "".join(c for c in (raw or "") if c.isdigit())
     if len(digits) == 12 and digits.startswith("91"):
         digits = digits[2:]
+    elif len(digits) == 11 and digits.startswith("0"):
+        digits = digits[1:]
     if len(digits) != 10:
         raise forms.ValidationError("Enter a 10-digit mobile number.")
+    if digits[0] not in "6789" and not settings.MILLDESK_DEMO:  # demo people have dummy numbers
+        raise forms.ValidationError("Mobile numbers start with 6, 7, 8 or 9. Check the number.")
     return digits
+
+
+GSTIN = re.compile(r"\d{2}[A-Z]{5}\d{4}[A-Z][0-9A-Z]Z[0-9A-Z]")
+STATES = {"01": "Jammu and Kashmir", "02": "Himachal Pradesh", "03": "Punjab", "04": "Chandigarh", "05": "Uttarakhand",
+          "06": "Haryana", "07": "Delhi", "08": "Rajasthan", "09": "Uttar Pradesh", "10": "Bihar", "11": "Sikkim",
+          "12": "Arunachal Pradesh", "13": "Nagaland", "14": "Manipur", "15": "Mizoram", "16": "Tripura",
+          "17": "Meghalaya", "18": "Assam", "19": "West Bengal", "20": "Jharkhand", "21": "Odisha",
+          "22": "Chhattisgarh", "23": "Madhya Pradesh", "24": "Gujarat", "26": "Dadra and Nagar Haveli and Daman and Diu",
+          "27": "Maharashtra", "29": "Karnataka", "30": "Goa", "31": "Lakshadweep", "32": "Kerala", "33": "Tamil Nadu",
+          "34": "Puducherry", "35": "Andaman and Nicobar Islands", "36": "Telangana", "37": "Andhra Pradesh", "38": "Ladakh"}
+
+
+def clean_gst(raw):
+    v = "".join((raw or "").upper().split())
+    if v and (not GSTIN.fullmatch(v) or v[:2] not in STATES):
+        raise forms.ValidationError("Check the GSTIN: 15 characters, like 36ABCDE1234F1Z5.")
+    return v
 
 
 class PurchaseForm(StyledForm):
@@ -129,6 +157,7 @@ class PurchaseForm(StyledForm):
                                        widget=forms.TextInput(attrs={"inputmode": "tel", "placeholder": "10-digit mobile"}))
     new_farmer_village = forms.CharField(label="Village", required=False)
     new_farmer_father = forms.CharField(label="Father / husband name", required=False)
+    new_farmer_shared = forms.BooleanField(label="Different person, same family phone", required=False)
 
     class Meta:
         model = m.PaddyPurchase
@@ -140,7 +169,8 @@ class PurchaseForm(StyledForm):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.new_farmer = None
-        self.show_new_farmer = bool(self.data.get("new_farmer_phone")) if self.is_bound else False
+        self.show_new_farmer = self.is_bound and bool(self.data.get("new_farmer_phone") or self.data.get("farmer_new"))
+        self.ask_shared = self.is_bound and bool(self.data.get("new_farmer_shared"))
         self.fields["cmr_allotment"].queryset = m.CMRAllotment.objects.filter(status="OPEN")
         self.fields["vehicle_no"].widget.attrs.update({"placeholder": "TS32T1234", "style": "text-transform:uppercase"})
         self.fields["tare_kg"].required = False  # may come later (second weighing after unloading)
@@ -160,7 +190,7 @@ class PurchaseForm(StyledForm):
     def _resolve_farmer(self, d):
         from .lookup import resolve_typed
         typed = self.fields["farmer"].widget.typed
-        found = resolve_typed("farmer", typed)
+        found = None if self.fields["farmer"].widget.is_new else resolve_typed("farmer", typed)
         if found:
             d["farmer"] = found
             return
@@ -170,8 +200,8 @@ class PurchaseForm(StyledForm):
         phone = self.data.get("new_farmer_phone", "").strip()
         if not phone:
             self.show_new_farmer = True
-            self.add_error("farmer", f"“{typed}” is not in the farmer list. Pick from the suggestions, "
-                                     "or enter the phone number below to add them as a new farmer.")
+            self.add_error("new_farmer_phone", f"“{typed}” is not in the farmer list. Enter their phone number to add them, "
+                                               "or pick an existing farmer above.")
             return
         try:
             phone = clean_mobile(phone)
@@ -179,11 +209,15 @@ class PurchaseForm(StyledForm):
             self.show_new_farmer = True
             self.add_error("new_farmer_phone", e)
             return
-        same = m.Farmer.objects.filter(Q(phone=phone) | Q(alt_phone=phone)).first()
-        if same:
+        people = m.Farmer.objects.filter(Q(phone=phone) | Q(alt_phone=phone))
+        same = people.filter(name__iexact=typed).first() or people.first()
+        # Families often share one phone, so the same number is allowed for a different name once confirmed.
+        if same and not (d.get("new_farmer_shared") and same.name.lower() != typed.lower()):
+            self.ask_shared = same.name.lower() != typed.lower()
             self.show_new_farmer = True
             self.add_error("new_farmer_phone", f"This number belongs to {same.name} ({same.code}, {same.village or 'no village'}). "
-                                               "If it is the same person, pick them from the list instead.")
+                                               "If it is the same person, pick them from the list."
+                                               + (" If not, tick “Different person” below." if self.ask_shared else ""))
             return
         self.new_farmer = {"name": typed.title() if typed.islower() else typed, "phone": phone,
                            "village": d.get("new_farmer_village", "").strip(),
@@ -262,10 +296,13 @@ class BuyerForm(StyledForm):
                   "state_code", "country", "credit_days", "opening_balance", "notes", "active"]
 
     def clean_gstin(self):
-        v = (self.cleaned_data.get("gstin") or "").upper().strip()
-        if v and len(v) != 15:
-            raise forms.ValidationError("GSTIN has 15 characters.")
-        return v
+        return clean_gst(self.cleaned_data.get("gstin"))
+
+    def clean(self):
+        d = super().clean()
+        if d.get("gstin"):  # the first two digits are the state, so the invoice always prints the right one
+            d["state_code"], d["state_name"] = d["gstin"][:2], STATES[d["gstin"][:2]]
+        return d
 
 
 class SaleForm(StyledForm):
@@ -283,7 +320,7 @@ class SaleForm(StyledForm):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.new_buyer = None
-        self.show_new_buyer = bool(self.data.get("new_buyer_city") or self.data.get("new_buyer_phone")) if self.is_bound else False
+        self.show_new_buyer = self.is_bound and any(self.data.get(k) for k in ("new_buyer_city", "new_buyer_phone", "buyer_new"))
         self.fields["vehicle_no"].widget.attrs.update({"style": "text-transform:uppercase"})
         self.fields["buyer"].required = False  # checked in clean(): a new buyer can be added from this screen
 
@@ -295,23 +332,30 @@ class SaleForm(StyledForm):
         d = super().clean()
         if not d.get("buyer") and "buyer" not in self.errors:
             typed = self.fields["buyer"].widget.typed
-            found = resolve_typed("buyer", typed)
+            found = None if self.fields["buyer"].widget.is_new else resolve_typed("buyer", typed)
             city, phone = d.get("new_buyer_city", "").strip(), d.get("new_buyer_phone", "").strip()
-            gstin = d.get("new_buyer_gstin", "").upper().strip()
+            try:
+                gstin, gst_error = clean_gst(d.get("new_buyer_gstin")), None
+            except forms.ValidationError as e:
+                gstin, gst_error = "", e
             if found:
                 d["buyer"] = found
             elif not typed:
                 self.add_error("buyer", "Type the buyer's name and pick them from the list.")
             elif not (city or phone):
                 self.show_new_buyer = True
-                self.add_error("buyer", f"“{typed}” is not in the buyer list. Pick from the suggestions, "
-                                        "or fill the city below to add them as a new buyer.")
-            elif gstin and len(gstin) != 15:
+                self.add_error("new_buyer_city", f"Enter {typed}'s city or phone to add them as a new buyer, "
+                                                 "or pick an existing buyer from the list above.")
+            elif gst_error:
                 self.show_new_buyer = True
-                self.add_error("new_buyer_gstin", "GSTIN has 15 characters.")
+                self.add_error("new_buyer_gstin", gst_error)
+            elif gstin and m.Buyer.objects.filter(gstin=gstin).exists():
+                self.show_new_buyer = True
+                self.add_error("new_buyer_gstin", f"{m.Buyer.objects.filter(gstin=gstin).first().name} already has this GSTIN. "
+                                                  "Pick them from the list.")
             else:
                 self.new_buyer = {"name": typed, "city": city, "phone": phone, "gstin": gstin,
-                                  "state_code": gstin[:2] if gstin else "36"}
+                                  "state_code": gstin[:2] or "36", "state_name": STATES[gstin[:2] or "36"]}
         return d
 
     def save_new_buyer(self, user):
@@ -568,7 +612,7 @@ class CompanyForm(StyledForm):
 class VarietyForm(StyledForm):
     class Meta:
         model = m.PaddyVariety
-        fields = ["name", "grade", "msp_rate", "bonus_rate", "usual_rate", "notes", "active"]
+        fields = ["name", "grade", "msp_rate", "bonus_rate", "usual_rate", "market_names", "market_adjust", "notes", "active"]
 
 
 class ProductForm(StyledForm):

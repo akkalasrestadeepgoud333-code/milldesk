@@ -31,6 +31,32 @@ BUYERS = [
 ]
 
 
+def use_dummy_numbers():
+    """Sample people get numbers that cannot belong to anyone. Also cleans demo files made by older versions."""
+    names = [f[0] for f in FARMERS]
+    for i, f in enumerate(m.Farmer.objects.filter(name__in=names).order_by("pk"), 1):
+        m.Farmer.objects.filter(pk=f.pk).update(
+            phone=f"{i:010d}", account_no=f"{i:011d}" if f.account_no else "")
+    for i, b in enumerate(m.Buyer.objects.filter(name__in=[b[0] for b in BUYERS]).order_by("pk"), 101):
+        m.Buyer.objects.filter(pk=b.pk).update(phone=f"{i:010d}")
+    m.Broker.objects.filter(name="Mallaiah (commission agent)").update(phone=f"{201:010d}")
+
+
+def set_demo_rates():
+    """Give the demo a rate for yesterday and today, so the rate board is lit whenever it is opened."""
+    today = timezone.localdate()
+    if m.DailyRate.objects.filter(date=today).exists():
+        return
+    names = ["RNR 15048 (Telangana Sona)", "BPT 5204 (Samba Masuri)", "KNM 1638", "Jai Sriram"]
+    items = [("variety", v) for v in m.PaddyVariety.objects.filter(name__in=names)]
+    items += [("product", p) for p in m.Product.objects.filter(kind__in=["RICE", "BROKEN", "BRAN"])]
+    for i, (field, item) in enumerate(items):
+        if item.usual_rate:
+            m.DailyRate.objects.get_or_create(date=today - timedelta(days=1), **{field: item},
+                                              defaults={"rate": item.usual_rate + (-50, 0, 30)[i % 3]})
+            m.DailyRate.objects.create(date=today, rate=item.usual_rate, **{field: item})
+
+
 class Command(BaseCommand):
     help = "Fill the DEMO database with sample data. Refuses to touch the real database."
 
@@ -38,6 +64,8 @@ class Command(BaseCommand):
         if not str(settings.DATABASES["default"]["NAME"]).endswith("demo.sqlite3"):
             raise CommandError("Demo data goes only into the demo database. Run with MILLDESK_DB=demo (use demo.bat).")
         if m.PaddyPurchase.objects.exists():
+            use_dummy_numbers()
+            set_demo_rates()
             self.stdout.write("Demo data already present.")
             return
         call_command("setup_mill", manager="manager", password="demo1234")
@@ -239,6 +267,8 @@ class Command(BaseCommand):
                                         kind="SERVICE", work_done="Ejector cleaning & calibration", cost=D(6500), downtime_hours=D(2))
         m.Reminder.objects.create(title="Renew FSSAI licence", due_on=today + timedelta(days=2), created_by=admin)
 
+        use_dummy_numbers()
+        set_demo_rates()
         call_command("backup")
         self.stdout.write(self.style.SUCCESS(
             "Demo ready. Logins (password demo1234): manager, clerk, owner."))

@@ -1,0 +1,23 @@
+{% load mill_tags %}<section class="rates {% if r.set_today %}on{% endif %}" aria-label="Today's rate">
+  <div class="rates-head"><span class="rates-light" aria-hidden="true"></span>
+    <h2>Today's Rate{% if owner %} · నేటి ధర{% endif %}</h2>
+    <span class="rates-when">{% if r.set_today %}Updated {{ r.updated|date:"g:i A" }} · ₹ per quintal{% elif r.groups %}Not updated today{% if owner %} · ఈరోజు ధర ఇంకా పెట్టలేదు{% endif %}{% else %}No rates entered yet{% endif %}</span>
+    {% if not owner %}<a class="btn {% if r.set_today %}btn-tinted{% else %}btn-primary{% endif %}" href="{% url 'rates' %}">{% if r.set_today %}Change Rates{% else %}Set Today's Rates{% endif %}</a>{% endif %}</div>
+  {% for g in r.groups %}<h3>{{ g.title }}{% if owner %} · {{ g.te }}{% endif %}</h3>
+  <div class="rates-grid">{% for x in g.rows %}<div class="rate {% if not x.is_today %}old{% endif %}">
+    <div class="rate-name">{{ x.name }}</div>
+    <div class="rate-line"><span class="rate-value" data-k="{{ g.title }}{{ x.name }}">₹{{ x.rate|inr0 }}</span>{% if x.spark %}<svg class="spark {% if x.change > 0 %}up{% elif x.change < 0 %}down{% endif %}" viewBox="0 0 60 20" width="60" height="20" aria-hidden="true"><polyline points="{{ x.spark }}"/></svg>{% endif %}</div>
+    {% if not x.is_today %}<div class="rate-note">Rate of {{ x.date|date:"j M" }}</div>
+    {% elif x.change > 0 %}<div class="rate-note up">▲ ₹{{ x.change|inr0 }} up</div>
+    {% elif x.change < 0 %}<div class="rate-note down">▼ ₹{{ x.drop|inr0 }} down</div>
+    {% elif x.change == 0 %}<div class="rate-note">No change</div>{% endif %}
+    {% if x.auto and x.is_today %}<div class="rate-note">From market, {{ x.market_date|date:"j M" }}</div>{% endif %}</div>{% endfor %}</div>{% endfor %}
+  <div class="market">
+    <h3>{% if r.market.live %}<span class="market-live">LIVE</span> {% endif %}{% if r.market.near %}Nearest markets{% else %}{{ r.place }} market{% endif %}{% if owner %} · మార్కెట్ ధర{% endif %}{% if r.market.date and not r.market.live %} <span class="market-date">prices of {{ r.market.date|date:"j M" }}</span>{% endif %}</h3>
+    {% if r.market.rows %}<div class="rates-grid">{% for p in r.market.rows %}<div class="rate {% if not r.market.live %}old{% endif %}">
+      <div class="rate-name">{{ p.variety }}</div><div class="rate-value" data-k="m{{ p.market }}{{ p.variety }}{{ p.grade }}">₹{{ p.modal_price|inr0 }}</div>
+      <div class="rate-note">₹{{ p.min_price|inr0 }} to ₹{{ p.max_price|inr0 }}</div><div class="rate-note">{{ p.market }}</div></div>{% endfor %}</div>
+    {% elif r.connected %}<p class="rate-note">No paddy price has been published for this market in the last few days. MillDesk keeps checking.</p>
+    {% else %}<p class="rate-note">Not connected yet.{% if not owner %} A manager can add the free government key in <a href="{% url 'settings' %}#market">Settings</a>.{% endif %}</p>{% endif %}
+  </div>
+</section>

@@ -7,34 +7,35 @@
   <form method="post" action="{% url 'logout' %}">{% csrf_token %}<button class="btn-small" style="background:none;border:0;cursor:pointer" type="submit">Log Out</button></form>{% endif %}
 </header>
 
+{% include "mill/_rates_live.html" with owner=1 %}
 <div class="tiles">
   <a class="tile hero wide {% if h.profit_month < 0 %}loss{% endif %}" href="{% url 'owner_profit' %}">
-    <span class="tile-label">{% if h.profit_month < 0 %}Loss{% else %}Profit{% endif %} this month<span class="te">ఈ నెల {% if h.profit_month < 0 %}నష్టం{% else %}లాభం{% endif %}</span></span>
+    <div class="tile-top"><span class="tile-ic" style="--c:#1a7f45">{% icon 'chart' 16 %}</span><span class="tile-label">{% if h.profit_month < 0 %}Loss{% else %}Profit{% endif %} this month<span class="te">ఈ నెల {% if h.profit_month < 0 %}నష్టం{% else %}లాభం{% endif %}</span></span></div>
     <div class="tile-value">₹{{ h.profit_month|short }}</div>
     <div class="tile-note">Sales ₹{{ h.sales_month|short }} · stock worth ₹{{ h.stock_value|short }}</div>
   </a>
   <a class="tile" href="{% url 'owner_money' %}">
-    <span class="tile-label">To pay farmers<span class="te">రైతులకు ఇవ్వాల్సింది</span></span>
+    <div class="tile-top"><span class="tile-ic" style="--c:#b45309">{% icon 'wallet' 16 %}</span><span class="tile-label">To pay farmers<span class="te">రైతులకు ఇవ్వాల్సింది</span></span></div>
     <div class="tile-value">₹{{ h.to_pay_total|short }}</div>
     <div class="tile-note {% if h.to_pay_overdue %}bad{% endif %}">{% if h.to_pay_overdue %}₹{{ h.to_pay_overdue|short }} late{% else %}Nothing late{% endif %}</div>
   </a>
   <a class="tile" href="{% url 'owner_money' %}">
-    <span class="tile-label">To collect<span class="te">రావాల్సిన బాకీ</span></span>
+    <div class="tile-top"><span class="tile-ic" style="--c:#0066cc">{% icon 'receipt' 16 %}</span><span class="tile-label">To collect<span class="te">రావాల్సిన బాకీ</span></span></div>
     <div class="tile-value">₹{{ h.to_collect_total|short }}</div>
     <div class="tile-note {% if h.to_collect_overdue %}bad{% endif %}">{% if h.to_collect_overdue %}₹{{ h.to_collect_overdue|short }} late{% else %}Nothing late{% endif %}</div>
   </a>
   <a class="tile" href="{% url 'owner_stock' %}">
-    <span class="tile-label">Rice stock<span class="te">బియ్యం నిల్వ</span></span>
+    <div class="tile-top"><span class="tile-ic" style="--c:#7a4a21">{% icon 'boxes' 16 %}</span><span class="tile-label">Rice stock<span class="te">బియ్యం నిల్వ</span></span></div>
     <div class="tile-value">{{ h.rice_stock_qtl|floatformat:"0" }} <small>qtl</small></div>
     <div class="tile-note">{% if h.held_qtl %}{{ h.held_qtl|qtl }} qtl held{% else %}Nothing held{% endif %}</div>
   </a>
   <a class="tile" href="{% url 'owner_stock' %}">
-    <span class="tile-label">Paddy stock<span class="te">వడ్ల నిల్వ</span></span>
+    <div class="tile-top"><span class="tile-ic" style="--c:#1a7f45">{% icon 'wheat' 16 %}</span><span class="tile-label">Paddy stock<span class="te">వడ్ల నిల్వ</span></span></div>
     <div class="tile-value">{{ h.paddy_stock_qtl|floatformat:"0" }} <small>qtl</small></div>
     <div class="tile-note">{{ h.paddy_in_today_qtl|qtl }} qtl came in today</div>
   </a>
   <a class="tile wide" href="{% url 'owner_govt' %}">
-    <span class="tile-label">Govt CMR rice still to give<span class="te">ప్రభుత్వానికి ఇవ్వాల్సిన బియ్యం</span></span>
+    <div class="tile-top"><span class="tile-ic" style="--c:#6b3fc9">{% icon 'shield' 16 %}</span><span class="tile-label">Govt CMR rice still to give<span class="te">ప్రభుత్వానికి ఇవ్వాల్సిన బియ్యం</span></span></div>
     <div class="tile-value">{{ h.cmr_due|floatformat:"0" }} <small>qtl</small></div>
     <div class="tile-note {% if h.cmr_rejected %}bad{% endif %}">{{ h.cmr_inspection }} lot{{ h.cmr_inspection|pluralize }} waiting for quality check{% if h.cmr_rejected %} · {{ h.cmr_rejected }} rejected{% endif %}</div>
   </a>

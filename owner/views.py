@@ -5,6 +5,7 @@ from django.db.models import Sum
 from django.shortcuts import render
 from django.utils import timezone
 
+from mill import market
 from mill import models as m
 from mill import services as s
 from mill.roles import owner_view
@@ -12,9 +13,10 @@ from mill.roles import owner_view
 
 @owner_view
 def home(request):
+    market.refresh_if_due()
     h = s.headline()
     alerts = [r for r in s.reminders() if r["level"] == "red"][:6]
-    return render(request, "owner/home.html", {"h": h, "alerts": alerts, "tab": "home",
+    return render(request, "owner/home.html", {"h": h, "r": s.rate_board(), "alerts": alerts, "tab": "home",
                                                 "trend": s.monthly_trend(6)})
 
 

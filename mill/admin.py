@@ -62,6 +62,19 @@ class ProductAdmin(Base):
     list_editable = ("usual_rate", "active")
 
 
+@admin.register(m.DailyRate)
+class DailyRateAdmin(Base):
+    list_display = ("date", "variety", "product", "rate", "source", "market_date", "created_by", "updated_at")
+    list_filter = ("date", "source", "variety", "product")
+
+
+@admin.register(m.MarketPrice)
+class MarketPriceAdmin(Base):
+    list_display = ("date", "market", "district", "variety", "min_price", "modal_price", "max_price")
+    list_filter = ("date", "district")
+    search_fields = ("market", "variety")
+
+
 @admin.register(m.Farmer)
 class FarmerAdmin(Base):
     list_display = ("code", "name", "kind", "village", "mandal", "phone", "bank_name", "account_no", "ifsc", "active")

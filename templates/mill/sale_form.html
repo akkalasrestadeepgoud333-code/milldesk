@@ -130,7 +130,7 @@
   const buyerBox = document.querySelector('#f-buyer .lookup'), newBuyer = document.getElementById('new-buyer');
   buyerBox.addEventListener('lookup:select', () => { newBuyer.hidden = true; });
   buyerBox.addEventListener('lookup:clear', () => { newBuyer.hidden = true; });
-  buyerBox.addEventListener('lookup:new', () => { newBuyer.hidden = false; document.getElementsByName('new_buyer_city')[0].focus(); });
+  buyerBox.addEventListener('lookup:new', e => { newBuyer.hidden = false; if (e.detail.named) document.getElementsByName('new_buyer_city')[0].focus(); });
   document.getElementById('sform').addEventListener('input', calc); calc();
 })();
 </script>

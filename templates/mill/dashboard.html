@@ -10,6 +10,7 @@
   </div>
 </div>
 
+{% include "mill/_rates_live.html" %}
 <div class="stats">
   <a class="stat" href="{% url 'purchases_list' %}?from={{ h.today|date:'Y-m-d' }}">
     <div class="stat-label">{% icon 'truck' 14 %} Paddy in today</div>

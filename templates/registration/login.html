@@ -11,7 +11,7 @@
     <span class="brand-mark" style="width:48px;height:48px;border-radius:var(--radius-md)">{% icon 'wheat' 28 %}</span>
     <h1>Log in to MillDesk</h1>
     <p class="muted">Use the login ID your manager gave you.</p>
-    {% if form.errors %}<div class="form-errors" style="margin-top:var(--space-4)">The login ID or password is wrong. Check Caps Lock and try again.</div>{% endif %}
+    {% if locked %}<div class="form-errors" style="margin-top:var(--space-4)">Too many wrong tries. Wait 5 minutes, then try again, or ask a manager to reset the password.</div>{% elif form.errors %}<div class="form-errors" style="margin-top:var(--space-4)">The login ID or password is wrong. Check Caps Lock and try again.</div>{% endif %}
     <div style="margin-top:var(--space-5)">
       <div class="field"><label for="id_username">Login ID</label>
         <input id="id_username" name="username" autocomplete="username" autocapitalize="none" required autofocus value="{{ form.username.value|default:'' }}"></div>

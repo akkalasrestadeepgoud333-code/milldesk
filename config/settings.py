@@ -58,6 +58,9 @@ TEMPLATES = [
 
 WSGI_APPLICATION = "config.wsgi.application"
 
+# The demo must never message real people: see whatsapp_link().
+MILLDESK_DEMO = os.environ.get("MILLDESK_DB") == "demo"
+
 DATABASES = {
     "default": {
         "ENGINE": "django.db.backends.sqlite3",
@@ -92,6 +95,7 @@ MEDIA_URL = "/media/"
 MEDIA_ROOT = BASE_DIR / "data" / "uploads"
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
+CSRF_FAILURE_VIEW = "config.errors.csrf"
 LOGIN_URL = "login"
 LOGIN_REDIRECT_URL = "home"
 LOGOUT_REDIRECT_URL = "login"

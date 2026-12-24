@@ -36,6 +36,12 @@ MACHINES = [
 ]
 
 
+# Part of each variety's name as the government market list writes it (spaces and dashes are ignored).
+MARKET_NAMES = {"RNR 15048 (Telangana Sona)": "RNR", "BPT 5204 (Samba Masuri)": "BPT", "KNM 1638": "1638",
+                "KNM 7715": "7715", "WGL 44": "WGL", "HMT Sona": "HMT", "Jai Sriram": "Sriram", "MTU 1010": "1010",
+                "Common (dodda) paddy": "Common, Coarse"}
+
+
 class Command(BaseCommand):
     help = "Prepare MillDesk for first use (safe to run again)."
 
@@ -50,7 +56,8 @@ class Command(BaseCommand):
 
         for name, grade, msp, bonus in VARIETIES:
             m.PaddyVariety.objects.get_or_create(name=name, defaults={
-                "grade": grade, "msp_rate": Decimal(msp), "bonus_rate": Decimal(bonus)})
+                "grade": grade, "msp_rate": Decimal(msp), "bonus_rate": Decimal(bonus),
+                "market_names": MARKET_NAMES.get(name, "")})
         for name, kind, variety, hsn in PRODUCTS:
             v = m.PaddyVariety.objects.filter(name=variety).first() if variety else None
             m.Product.objects.get_or_create(name=name, defaults={"kind": kind, "variety": v, "hsn": hsn})

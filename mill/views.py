@@ -2,7 +2,7 @@ import csv
 import mimetypes
 import shutil
 from datetime import date, timedelta
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
 from django.conf import settings
@@ -13,10 +13,12 @@ from django.db import transaction
 from django.db.models import Sum
 from django.http import FileResponse, Http404, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
+from django.template.loader import render_to_string
 from django.utils import timezone
 
 from .utils import inr
 from . import forms as f
+from . import market
 from . import models as m
 from . import services as s
 from .roles import manager_view, role_of, staff_view
@@ -61,15 +63,80 @@ def protected_media(request, path):
 # ---------------------------------------------------------------------------
 @staff_view
 def dashboard(request):
+    market.refresh_if_due()
     h = s.headline()
     rem = s.reminders()
     return render(request, "mill/dashboard.html", {
-        "h": h, "reminders": rem[:8], "reminder_total": len(rem),
+        "h": h, "r": s.rate_board(), "reminders": rem[:8], "reminder_total": len(rem),
         "recent_in": m.PaddyPurchase.objects.select_related("farmer", "variety", "cmr_allotment")[:6],
         "recent_sales": m.Sale.objects.select_related("buyer")[:6],
         "waiting": m.PaddyPurchase.objects.filter(awaiting_tare=True).select_related("farmer", "variety"),
         "trend": s.monthly_trend(6) if role_of(request.user) == "Manager" else None,
     })
+
+
+@login_required
+def rates_board(request):
+    """Just the rate board, for the dashboards to refresh themselves."""
+    market.refresh_if_due()
+    # Rendered without the request so this background call never uses up one-time messages.
+    return HttpResponse(render_to_string("mill/_rates.html", {"r": s.rate_board(), "owner": "owner" in request.GET}))
+
+
+@staff_view
+def rates(request):
+    today, errors, groups, changes = timezone.localdate(), [], [], []
+    for field, model, title in (("variety", m.PaddyVariety, "Paddy: we buy at"), ("product", m.Product, "Products: we sell at")):
+        typed = dict(m.DailyRate.objects.filter(date=today, source="MANUAL", **{f"{field}__isnull": False})
+                     .values_list(f"{field}_id", "rate"))
+        history, rows = s.rate_history(field), []
+        for item in model.objects.filter(active=True):
+            key = f"{field}-{item.pk}"
+            last = next((x for x in history.get(item.pk, []) if x.date < today), None)
+            auto = next((x for x in history.get(item.pk, []) if x.date == today and x.source == "MARKET"), None)
+            value = f"{typed[item.pk].normalize():f}" if item.pk in typed else ""
+            if request.method == "POST":
+                value = request.POST.get(key, "").strip()
+                try:
+                    rate = Decimal(value.replace(",", "").replace("₹", "").strip()) if value else None
+                    if rate is not None and not (rate.is_finite() and 0 < rate < 1000000):
+                        raise InvalidOperation
+                except InvalidOperation:
+                    errors.append(f"Enter a correct rate for {item.name}.")
+                else:
+                    rate = None if rate is None else rate.quantize(Decimal("0.01"))
+                    if rate != typed.get(item.pk):
+                        changes.append(({"date": today, field: item}, rate))
+            rows.append({"key": key, "name": item.name, "value": value, "last": f"{last.rate.normalize():f}" if last else "",
+                         "last_date": last.date if last else None, "auto": auto,
+                         "follows": field == "variety" and bool(item.market_names)})
+        groups.append({"title": title, "rows": rows})
+    if request.method == "POST" and not errors:
+        with transaction.atomic():
+            for which, rate in changes:
+                if rate is None:
+                    m.DailyRate.objects.filter(source="MANUAL", **which).delete()
+                else:
+                    m.DailyRate.objects.update_or_create(**which, defaults={"rate": rate, "source": "MANUAL", "market_date": None},
+                                                         create_defaults={"rate": rate, "created_by": request.user})
+            market.apply_rates()  # an emptied box goes back to the market rate
+        messages.success(request, "Today's rates saved." if changes else "No rates were changed.")
+        return redirect("dashboard")
+    return render(request, "mill/rates.html", {"groups": groups, "errors": errors, "today": today,
+                                               "r": s.rate_board(), "company": m.CompanyProfile.get()})
+
+
+@staff_view
+def rates_market(request):
+    """The "Check Market Now" button."""
+    if request.method == "POST":
+        try:
+            n = market.refresh()
+            messages.success(request, f"Market checked: {n} paddy prices received from Telangana markets." if n else
+                             "Market checked. No paddy prices have been published yet.")
+        except market.MarketError as e:
+            messages.error(request, str(e))
+    return redirect("rates")
 
 
 @staff_view
@@ -156,12 +223,13 @@ def purchase_form(request, pk=None):
             return redirect("purchase_slip", pk=p.pk)
         return redirect(p)
     c = m.CompanyProfile.get()
-    # Rates change every day: suggest the rate on the latest slip of each variety, else the usual rate.
+    # Rates change every day: suggest today's rate, else the latest slip of each variety, else the usual rate.
+    announced = s.rates_set_today("variety")
     latest = {}
     for vid, rate in (m.PaddyPurchase.objects.filter(source="PRIVATE", rate_per_qtl__gt=0)
                       .order_by("-date", "-id").values_list("variety_id", "rate_per_qtl")[:500]):
         latest.setdefault(vid, rate)
-    rates = {v.pk: str(latest.get(v.pk) or v.usual_rate) for v in m.PaddyVariety.objects.all()}
+    rates = {v.pk: str(announced.get(v.pk) or latest.get(v.pk) or v.usual_rate or "") for v in m.PaddyVariety.objects.all()}
     commissions = {b.pk: str(b.commission_per_qtl) for b in m.Broker.objects.all()}
     return render(request, "mill/purchase_form.html", {
         "form": form, "obj": obj, "company": c, "rates": rates, "commissions": commissions,
@@ -339,7 +407,8 @@ def sale_form(request, pk=None):
     latest = {}
     for pid, rate in m.SaleItem.objects.order_by("-sale__date", "-id").values_list("product_id", "rate_per_qtl")[:500]:
         latest.setdefault(pid, rate)
-    products = {p.pk: {"rate": str(latest.get(p.pk) or p.usual_rate), "gst": str(p.gst_rate),
+    announced = s.rates_set_today("product")
+    products = {p.pk: {"rate": str(announced.get(p.pk) or latest.get(p.pk) or p.usual_rate or ""), "gst": str(p.gst_rate),
                        "stock": str(s.product_balance(p, exclude_sale=obj))}
                 for p in m.Product.objects.filter(active=True)}
     return render(request, "mill/sale_form.html", {"form": form, "formset": formset, "obj": obj, "products": products,

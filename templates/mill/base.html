@@ -7,6 +7,8 @@
 <title>{% block title %}MillDesk{% endblock %} · {{ company.name|title }}</title>
 <link rel="stylesheet" href="{% static 'css/tokens.css' %}">
 <link rel="stylesheet" href="{% static 'css/app.css' %}">
+<link rel="stylesheet" href="{% static 'css/rates.css' %}">
+<link rel="stylesheet" href="{% static 'css/polish.css' %}">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%231a7f45'/%3E%3Cpath d='M9 23 21 11M11 16l2-2 2 2-2 2zM15 12l2-2 2 2-2 2z' stroke='white' stroke-width='2' fill='none' stroke-linecap='round'/%3E%3C/svg%3E">
 {% block head %}{% endblock %}
 </head>
@@ -24,6 +26,7 @@
     </form>
     <div class="nav">
       <a href="{% url 'dashboard' %}" {% current '/dashboard/' %}>{% icon 'home' 18 %} Dashboard</a>
+      <a href="{% url 'rates' %}" {% current '/rates/' %}>{% icon 'banknote' 18 %} Today's rates</a>
       <a href="{% url 'reminders' %}" {% current '/reminders/' %}>{% icon 'bell' 18 %} Reminders
         {% with n=reminder_count %}{% if n %}<span class="count" aria-label="{{ n }} urgent">{{ n }}</span>{% endif %}{% endwith %}</a>
       <a href="{% url 'daybook' %}" {% current '/daybook/' %}>{% icon 'file' 18 %} Day book</a>
@@ -83,9 +86,17 @@
     </main>
   </div>
 </div>
+<nav class="staff-tabs" aria-label="Quick">
+  <a href="{% url 'dashboard' %}" {% current '/dashboard/' %}>{% icon 'home' 22 %}Home</a>
+  <a href="{% url 'purchases_list' %}" {% current '/purchases/' %}>{% icon 'truck' 22 %}Paddy</a>
+  <a href="{% url 'sales_list' %}" {% current '/sales/' %}>{% icon 'receipt' 22 %}Sales</a>
+  <a href="{% url 'stock' %}" {% current '/stock/' %}>{% icon 'boxes' 22 %}Stock</a>
+  <button type="button" data-nav-more>{% icon 'menu' 22 %}More</button>
+</nav>
 <script>
   const shell = document.getElementById('shell');
   document.querySelector('[data-nav-open]')?.addEventListener('click', () => shell.classList.add('nav-open'));
+  document.querySelector('[data-nav-more]')?.addEventListener('click', () => shell.classList.add('nav-open'));
   document.querySelector('[data-nav-close]')?.addEventListener('click', () => shell.classList.remove('nav-open'));
   document.addEventListener('keydown', e => { if (e.key === 'Escape') shell.classList.remove('nav-open'); });
   // Whole table rows open their record, but links/buttons inside keep working.

@@ -4,10 +4,11 @@
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
 
   document.querySelectorAll('.lookup').forEach(box => {
-    const text = box.querySelector('input[type=text]'), hidden = box.querySelector('input[type=hidden]');
+    const text = box.querySelector('input[type=text]'), hidden = box.querySelector('[data-id]');
+    const flag = box.querySelector('[data-flag]'), addBtn = box.querySelector('.lookup-add');
     const list = box.querySelector('.lookup-list'), info = box.querySelector('.lookup-info');
     const kind = box.dataset.kind, newLabel = box.dataset.new;
-    let items = [], active = -1, timer = null, chosenLabel = hidden.value ? text.value : null, seq = 0;
+    let items = [], active = -1, timer = null, stale = false, enter = false, chosenLabel = hidden.value ? text.value : null, seq = 0;
 
     const open = on => { list.hidden = !on; text.setAttribute('aria-expanded', on ? 'true' : 'false'); };
     const fire = (name, detail) => box.dispatchEvent(new CustomEvent(name, {detail, bubbles: true}));
@@ -29,44 +30,69 @@
       list.querySelector('[aria-selected=true]')?.scrollIntoView({block: 'nearest'});
     }
 
+    function mode() { if (newLabel) addBtn.textContent = flag.value ? 'Pick from the list instead' : '+ ' + newLabel; }
+    function startNew(named) {
+      hidden.value = ''; flag.value = '1'; chosenLabel = null; items = []; open(false); seq++; clearTimeout(timer); stale = enter = false; mode();
+      info.innerHTML = `<span class="lookup-new-note">${named ? 'New: fill in the details below.' : 'Type the new name here, then the details below.'}</span>`;
+      fire('lookup:new', {name: text.value.trim(), named});
+    }
+
     function choose(i) {
       if (i === items.length && newLabel) {          // "Add new …"
-        hidden.value = ''; chosenLabel = null; open(false);
-        info.innerHTML = `<span class="lookup-new-note">New: fill in the details below.</span>`;
-        fire('lookup:new', {name: text.value.trim()});
+        startNew(true);
         return;
       }
       const it = items[i]; if (!it) return;
-      hidden.value = it.id; text.value = it.label; chosenLabel = it.label; open(false);
+      hidden.value = it.id; flag.value = ''; mode(); text.value = it.label; chosenLabel = it.label; open(false);
       info.innerHTML = `<span class="lookup-sub">${esc(it.sub)}</span>` + (it.warn ? `<span class="lookup-warn">${esc(it.warn)}</span>` : '');
       fire('lookup:select', it);
     }
 
     async function search() {
       const q = text.value.trim(), my = ++seq;
-      if (q.length < 1) { items = []; open(false); return; }
+      if (q.length < 1) { items = []; stale = enter = false; open(false); return; }
       try {
         const r = await fetch(`/lookup/${kind}/?q=${encodeURIComponent(q)}`, {headers: {'Accept': 'application/json'}});
-        if (!r.ok || my !== seq) return;
-        items = (await r.json()).results; active = items.length ? 0 : -1; render();
-      } catch (e) { /* offline blip: the server still accepts an exact name or phone */ }
+        if (my !== seq) return;
+        if (!r.ok) { stale = enter = false; return; }
+        items = (await r.json()).results; 
+        // Highlight a known person only if their name, code or phone starts with what was typed. Otherwise Enter must
+        // not pick a stranger: with no match at all it adds the new person.
+        const low = q.toLowerCase(), near = it => (it.label + '|' + it.sub.split(' · ').join('|')).toLowerCase().split('|').some(x => x.startsWith(low));
+        active = items.findIndex(near); if (active < 0 && !items.length && newLabel && q.length >= 2) active = 0;
+        stale = false; render();
+        if (enter) { enter = false; if (active >= 0) choose(active); }
+      } catch (e) { stale = enter = false; /* offline blip: the server still accepts an exact name or phone */ }
     }
 
     text.addEventListener('input', () => {
+      if (flag.value) return;                        // naming a new person: no suggestions in the way
       if (text.value !== chosenLabel) {              // typing again un-picks the previous choice
         if (hidden.value) { hidden.value = ''; info.innerHTML = ''; fire('lookup:clear'); }
         chosenLabel = null;
       }
+      stale = true; enter = false;                   // the list on screen belongs to the previous text
       clearTimeout(timer); timer = setTimeout(search, 120);
     });
-    text.addEventListener('focus', () => { if (!hidden.value && text.value.trim()) search(); });
+    text.addEventListener('focus', () => { if (!hidden.value && !flag.value && text.value.trim()) search(); });
     text.addEventListener('keydown', e => {
+      if (stale && ['Enter', 'ArrowDown', 'ArrowUp'].includes(e.key)) {   // wait for the right names first
+        if (text.value.trim()) { e.preventDefault(); enter = e.key === 'Enter'; } return; }
       const n = items.length + (newLabel && text.value.trim().length >= 2 ? 1 : 0);
-      if (e.key === 'ArrowDown') { e.preventDefault(); if (list.hidden) { search(); return; } active = (active + 1) % n; render(); }
-      else if (e.key === 'ArrowUp') { e.preventDefault(); active = (active - 1 + n) % n; render(); }
-      else if (e.key === 'Enter' && !list.hidden && active >= 0) { e.preventDefault(); choose(active); }
+      if (e.key === 'ArrowDown') { e.preventDefault(); if (list.hidden) { search(); return; } if (n) { active = (active + 1) % n; render(); } }
+      else if (e.key === 'ArrowUp') { e.preventDefault(); if (n) { active = (active <= 0 ? n : active) - 1; render(); } }
+      else if (e.key === 'Enter' && !list.hidden) { e.preventDefault(); if (active >= 0) choose(active); }
       else if (e.key === 'Escape') { open(false); }
     });
+    // Always-visible switch between picking someone known and adding someone new.
+    if (!newLabel) addBtn.hidden = true;
+    addBtn.addEventListener('click', () => {
+      if (flag.value) { flag.value = ''; info.innerHTML = ''; mode(); fire('lookup:clear'); text.focus(); search(); return; }
+      if (hidden.value) text.value = '';
+      startNew(!!text.value.trim());
+      if (!text.value.trim()) text.focus();
+    });
+    mode();
     list.addEventListener('mousedown', e => {        // mousedown so it fires before the input loses focus
       const li = e.target.closest('li[data-i]'); if (!li) return;
       e.preventDefault(); choose(+li.dataset.i);

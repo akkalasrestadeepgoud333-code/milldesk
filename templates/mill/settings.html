@@ -30,6 +30,8 @@
   <div class="fieldset"><h3>Bank details on invoices</h3><div class="form-grid">{% include "mill/_fields.html" with fields=form|pick:"bank_holder,bank_name,bank_account,bank_branch_ifsc" %}</div></div>
   <div class="fieldset"><h3>Paddy buying rules</h3><div class="form-grid">{% include "mill/_fields.html" with fields=form|pick:"buffer_days,moisture_standard,bag_weight_kg,hamali_per_bag,hamali_from_farmer" %}</div></div>
   <div class="fieldset"><h3>Govt CMR &amp; reminders</h3><div class="form-grid">{% include "mill/_fields.html" with fields=form|pick:"raw_outturn_pct,boiled_outturn_pct,invoice_start,reminder_window_days,whatsapp_language" %}</div></div>
+  <div class="fieldset" id="market"><h3>Market prices</h3><div class="form-grid">{% include "mill/_fields.html" with fields=form|pick:"market_api_key,market_place,auto_rates" %}</div>
+    <p class="small muted" style="margin-top:var(--space-3)">Choose which market name each variety follows under <a href="{% url 'varieties_list' %}">Paddy varieties</a>.</p></div>
   <div class="form-actions"><button class="btn btn-primary" type="submit">{% icon 'check' 16 %} Save Settings</button></div>
 </form>
 

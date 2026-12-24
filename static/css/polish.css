@@ -1,0 +1,67 @@
+/* Wide tables scroll inside their own card; the page itself never slides sideways on a phone */
+.shell > div { min-width: 0; }
+.two-col > *, .grid > * { min-width: 0; }
+
+/* Shared finishing layer: colour in the content, quiet controls, short purposeful motion. */
+@view-transition { navigation: auto; }
+::view-transition-old(root), ::view-transition-new(root) { animation-duration: 160ms; }
+
+/* A coloured symbol per topic, so staff find a number by colour and shape before reading */
+.stat-label { gap: var(--space-2); font-weight: 600; min-height: 28px; }
+.stat-label .icon, .tile-ic { width: 28px; height: 28px; padding: 6px; border-radius: 8px; background: var(--c, #1a7f45); color: #fff; flex: none; }
+.stat-value { margin-top: var(--space-3); }
+.stat:nth-child(1) { --c: #1a7f45; } .stat:nth-child(2) { --c: #b45309; } .stat:nth-child(3) { --c: #0066cc; }
+.stat:nth-child(4) { --c: #7a4a21; } .stat:nth-child(5) { --c: #6b3fc9; } .stat:nth-child(6) { --c: #0f766e; }
+a.stat, a.tile { transition: transform var(--spring-interactive-duration) var(--spring-interactive), box-shadow var(--dur-fast) var(--ease-standard); }
+@media (hover: hover) { a.stat:hover, a.tile:hover { transform: translateY(-2px); box-shadow: var(--shadow-sm); } }
+a.stat:active, a.tile:active { transform: scale(0.98); }
+.tile-top { display: flex; align-items: flex-start; gap: var(--space-2); }
+.tile-ic { display: grid; place-items: center; }
+.tile.hero .tile-ic { background: rgb(255 255 255 / 0.2); }
+
+/* Charts grow from their baseline once */
+.bar { transform-origin: bottom; animation: bar-grow 500ms var(--spring-smooth, ease-out) backwards; border-radius: 6px 6px 2px 2px; }
+.bar-col:nth-child(2) .bar { animation-delay: 40ms; } .bar-col:nth-child(3) .bar { animation-delay: 80ms; }
+.bar-col:nth-child(4) .bar { animation-delay: 120ms; } .bar-col:nth-child(5) .bar { animation-delay: 160ms; } .bar-col:nth-child(6) .bar { animation-delay: 200ms; }
+@keyframes bar-grow { from { transform: scaleY(0); } }
+
+/* Add-new switch under the farmer / buyer box */
+.lookup-add { border: 0; background: none; padding: 8px 0 2px; min-height: 32px; color: var(--accent-text); font: var(--text-footnote); font-weight: 600; cursor: pointer; }
+.lookup-add:hover { text-decoration: underline; }
+.lookup-list .lookup-new { position: sticky; bottom: -4px; background: var(--bg-elevated); }
+
+/* Thumb-reach navigation for staff on phones */
+.staff-tabs { display: none; }
+@media (max-width: 960px) {
+  .staff-tabs { position: fixed; inset: auto 0 0; margin: 0 auto calc(env(safe-area-inset-bottom) + 12px); width: max-content; max-width: calc(100vw - 16px); z-index: var(--z-bar);
+    display: flex; gap: 2px; padding: 5px; border-radius: 999px; background: var(--glass-fill);
+    -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate)); backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
+    box-shadow: inset 0 0.5px 0 var(--glass-highlight), 0 0 0 0.5px var(--glass-outline), 0 8px 32px var(--glass-shadow); }
+  .staff-tabs a, .staff-tabs button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-width: 62px; min-height: 48px; padding: 4px 8px;
+    border: 0; border-radius: 999px; background: none; color: var(--label); font: var(--text-caption2); font-weight: 600; cursor: pointer; text-decoration: none; }
+  .staff-tabs [aria-current=page] { color: var(--accent-text); background: var(--accent-tint); }
+  .main { padding-bottom: 110px; }
+  .form-actions { position: static; background: none; }
+}
+@media print { .staff-tabs { display: none !important; } }
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) { .staff-tabs { background: var(--bg-elevated); -webkit-backdrop-filter: none; backdrop-filter: none; border: 1px solid var(--separator-opaque); } }
+@media (prefers-reduced-motion: reduce) { @view-transition { navigation: none; } .bar { animation: none; } a.stat:hover, a.tile:hover { transform: none; } }
+
+/* Six tiles sit as two even rows of three, never five and one */
+@media (min-width: 700px) { .stats:has(.stat:nth-child(6)) { grid-template-columns: repeat(3, 1fr); } }
+@media (min-width: 1500px) { .stats:has(.stat:nth-child(6)) { grid-template-columns: repeat(6, 1fr); } }
+.card .form-actions { background: linear-gradient(transparent, var(--surface) 30%); }
+.field.check { flex-wrap: wrap; align-content: center; }
+.field.check label { flex: 1; }
+.field.check .help { flex-basis: 100%; margin-top: 0; }
+@media (max-width: 960px) { .card .form-actions { background: none; } }
+
+/* The search symbol keeps its own space beside the text */
+.toolbar .search input[type=search]:not([type=checkbox]):not([type=radio]) { padding-left: 36px; }
+.side-search input[type=search]:not([type=checkbox]):not([type=radio]) { padding-left: 34px; }
+.data td.date, .data td:first-child .row-link { white-space: nowrap; }
+@media (max-width: 600px) {
+  .toolbar { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .toolbar .search { grid-column: 1 / -1; max-width: none; }
+  .toolbar select, .toolbar input[type=date] { width: 100%; min-width: 0; }
+}

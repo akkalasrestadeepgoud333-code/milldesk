@@ -17,6 +17,21 @@ MillDesk covers paddy inward, farmer payments, milling, government CMR quality c
 
 **Demo:** `demo.bat` opens a separate copy with two months of sample data (password `demo1234` for the `manager`, `clerk` and `owner` logins). It never touches the real books.
 
+## Today's rate and market prices
+
+The dashboards show today's rates with a light that blinks only when the price is really from today.
+
+**Connect the Wanaparthy market (free, once):**
+1. Register at https://data.gov.in and copy the API key from **My Account**.
+2. In MillDesk open **Settings → Market prices**, paste the key and save.
+3. Open **Today's rates** and press **Check Market Now**.
+
+MillDesk then checks the government's Agmarknet list every 30 minutes while a dashboard is open, and paddy rates follow it.
+- **Your own rate:** type it in **Today's rates**. It wins for that day. Empty the box to follow the market again.
+- **Pay above or below the market:** set *Add to market price* on the paddy variety.
+- **Safety:** a price more than 3 days old, or a jump above 25%, never changes the mill's rate by itself.
+- Rice, bran and husk selling rates are typed by staff: the paddy market list does not include them.
+
 ## Online demo for review (free, PythonAnywhere)
 
 1. Sign up for a free **Beginner** account at pythonanywhere.com.

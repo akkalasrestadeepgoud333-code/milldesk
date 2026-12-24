@@ -1,13 +1,16 @@
 import io
 from datetime import timedelta
 from decimal import Decimal as D
+from unittest import mock
 
 from django.contrib.auth.models import Group, User
+from django.core.cache import cache
 from django.core.management import call_command
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
+from . import market
 from . import models as m
 from .models import D0
 from . import services as s
@@ -113,6 +116,10 @@ class CalculationTests(Base):
         self.assertEqual(mine[0]["level"], "red")
         self.assertTrue(mine[0]["whatsapp"].startswith("https://wa.me/919848011111?text="))
         self.assertIn(p.number, s.farmer_due_message(p, p.balance))
+
+    @override_settings(MILLDESK_DEMO=True)
+    def test_demo_whatsapp_is_not_addressed_to_anyone(self):
+        self.assertEqual(s.whatsapp_link("9848011111", "hi"), "https://wa.me/?text=hi")
 
 
 class PageTests(Base):
@@ -328,3 +335,185 @@ class SafetyTests(Base):
         r = self.client.post(reverse("purchase_pay", args=[p2.pk]), {"date": timezone.localdate().isoformat(),
                              "amount": "1000", "mode": "NEFT", "reference": "utr555"})
         self.assertContains(r, "already used for Bandi Ramulu")
+
+
+class DailyRateTests(Base):
+    def post(self, **rates):
+        return self.client.post(reverse("rates"), rates)
+
+    def setUp(self):
+        self.client.force_login(self.clerk)
+        self.key = f"variety-{self.v.pk}"
+
+    def test_light_is_on_only_when_set_today(self):
+        yesterday = timezone.localdate() - timedelta(days=1)
+        m.DailyRate.objects.create(date=yesterday, variety=self.v, rate=D(3400))
+        page = self.client.get(reverse("dashboard"))
+        self.assertContains(page, "Not updated today")
+        self.assertNotContains(page, 'class="rates on"')
+        self.assertRedirects(self.post(**{self.key: "3,450"}), reverse("dashboard"))
+        page = self.client.get(reverse("dashboard"))
+        self.assertContains(page, 'class="rates on"')
+        self.assertContains(page, "▲ ₹50 up")
+
+    def test_change_clear_and_bad_values(self):
+        self.post(**{self.key: "3450"})
+        self.post(**{self.key: "3380.50"})
+        self.assertEqual(m.DailyRate.objects.get(variety=self.v).rate, D("3380.50"))
+        for bad in ("abc", "-5", "0", "NaN", "99999999999"):
+            self.assertContains(self.post(**{self.key: bad}), "Enter a correct rate")
+        self.assertEqual(m.DailyRate.objects.get(variety=self.v).rate, D("3380.50"))
+        self.post(**{self.key: ""})
+        self.assertFalse(m.DailyRate.objects.exists())
+
+    def test_new_slip_and_invoice_suggest_todays_rate(self):
+        self.post(**{self.key: "3456", f"product-{self.rice.pk}": "5678"})
+        self.assertEqual(self.client.get(reverse("purchases_new")).context["rates"][self.v.pk], "3456.00")
+        self.assertEqual(self.client.get(reverse("sales_new")).context["products"][self.rice.pk]["rate"], "5678.00")
+
+    def test_owner_sees_rates_but_cannot_change_them(self):
+        self.post(**{self.key: "3450"})
+        self.client.force_login(self.owner)
+        self.assertContains(self.client.get(reverse("owner_home")), "నేటి ధర")
+        self.assertContains(self.client.get(reverse("rates_board") + "?owner=1"), "₹3,450")
+        self.assertRedirects(self.post(**{self.key: "1"}), reverse("owner_home"))
+        self.assertEqual(m.DailyRate.objects.get().rate, D(3450))
+
+
+class MarketTests(Base):
+    """The government feed is replaced by a sample answer: tests never use the internet."""
+
+    def setUp(self):
+        self.today = timezone.localdate()
+        m.CompanyProfile.get()
+        m.CompanyProfile.objects.update(market_api_key="KEY")
+        self.client.force_login(self.manager)
+
+    def feed(self, *rows):
+        recs = [{"state": "Telangana", "district": d, "market": mk, "commodity": "Paddy(Common)", "variety": v, "grade": "FAQ",
+                 "arrival_date": day.strftime("%d/%m/%Y"), "min_price": lo, "max_price": hi, "modal_price": usual}
+                for d, mk, v, day, lo, hi, usual in rows]
+        return mock.patch("mill.market._download", return_value={"records": recs})
+
+    def rnr(self, usual, day=None):
+        return ("Wanaparthy", "Wanaparthy town", "Paddy RNR new", day or self.today, usual - 100, usual + 100, usual)
+
+    def rate(self):
+        return m.DailyRate.objects.filter(variety=self.v, date=self.today).first()
+
+    def test_market_sets_rate_and_later_change_follows(self):
+        for price in (2900, 2950):
+            with self.feed(self.rnr(price)):
+                self.assertEqual(market.refresh(), 1)
+            self.assertEqual((self.rate().rate, self.rate().source), (D(price), "MARKET"))
+        self.assertEqual(m.MarketPrice.objects.count(), 1)
+        with mock.patch("mill.market.refresh_if_due"):
+            page = self.client.get(reverse("dashboard"))
+        self.assertContains(page, 'class="rates on"')
+        self.assertContains(page, "₹2,950")
+
+    def test_typed_rate_wins_and_emptying_it_returns_to_market(self):
+        key = f"variety-{self.v.pk}"
+        with self.feed(self.rnr(2900)):
+            market.refresh()
+            self.client.post(reverse("rates"), {key: "3000"})
+            market.refresh()
+        self.assertEqual((self.rate().rate, self.rate().source), (D(3000), "MANUAL"))
+        self.client.post(reverse("rates"), {key: ""})
+        self.assertEqual((self.rate().rate, self.rate().source), (D(2900), "MARKET"))
+
+    def test_saving_other_rates_does_not_touch_automatic_ones(self):
+        with self.feed(self.rnr(2900)):
+            market.refresh()
+        self.client.post(reverse("rates"), {f"variety-{self.v.pk}": "", f"product-{self.rice.pk}": "5000"})
+        self.assertEqual(self.rate().source, "MARKET")
+
+    def test_old_price_never_looks_live(self):
+        with self.feed(self.rnr(2900, self.today - timedelta(days=1))):
+            market.refresh()
+        self.assertEqual(self.rate().rate, D(2900))
+        self.assertFalse(s.rate_board()["set_today"])
+        m.DailyRate.objects.all().delete()
+        m.MarketPrice.objects.update(date=self.today - timedelta(days=10))
+        market.apply_rates()
+        self.assertIsNone(self.rate())
+
+    def test_other_towns_are_shown_but_never_set_our_rate(self):
+        with self.feed(("Mahbubnagar", "Mahbubnagar", "Paddy RNR new", self.today, 2800, 3000, 2900)):
+            market.refresh()
+        self.assertIsNone(self.rate())
+        self.assertTrue(market.market_board()["near"])
+
+    def test_big_jump_and_bad_lines_are_left_to_a_person(self):
+        m.DailyRate.objects.create(variety=self.v, date=self.today - timedelta(days=1), rate=D(2900))
+        with self.feed(self.rnr(5600), ("Wanaparthy", "X", "RNR", self.today, "NA", "NA", "NA")):
+            self.assertEqual(market.refresh(), 1)
+        self.assertIsNone(self.rate())
+
+    def test_adjustment_and_switch_off(self):
+        m.PaddyVariety.objects.filter(pk=self.v.pk).update(market_adjust=D(-50))
+        with self.feed(self.rnr(2900)):
+            market.refresh()
+            self.assertEqual(self.rate().rate, D(2850))
+            m.DailyRate.objects.all().delete()
+            m.CompanyProfile.objects.update(auto_rates=False)
+            market.refresh()
+        self.assertIsNone(self.rate())
+
+    def test_no_internet_is_reported_plainly_without_the_key(self):
+        with mock.patch("urllib.request.urlopen", side_effect=OSError("boom KEY")):
+            r = self.client.post(reverse("rates_market"), follow=True)
+        self.assertContains(r, "Check the internet connection")
+        self.assertNotContains(r, "boom")
+
+
+class HardeningTests(Base):
+    def setUp(self):
+        self.client.force_login(self.clerk)
+
+    def slip(self, **extra):
+        data = {"date": timezone.localdate().isoformat(), "source": "PRIVATE", "variety": self.v.pk, "bags": 10,
+                "gross_kg": "12000", "tare_kg": "7000", "moisture_pct": "17", "rate_per_qtl": "3000", "hamali_charged": "0",
+                "other_charges": "0", "other_deduction_kg": "0", "buffer_days": "15", **extra}
+        return self.client.post(reverse("purchases_new"), data)
+
+    def test_new_farmer_with_same_name_is_not_mixed_up(self):
+        self.slip(farmer_text="Bandi Ramulu", farmer_new="1", new_farmer_phone="9848022222", new_farmer_village="Pebbair")
+        self.assertEqual(m.Farmer.objects.filter(name="Bandi Ramulu").count(), 2)
+        self.assertEqual(m.PaddyPurchase.objects.get().farmer.phone, "9848022222")
+
+    def test_family_can_share_a_phone_after_confirming(self):
+        new = {"farmer_text": "Bandi Lakshmi", "farmer_new": "1", "new_farmer_phone": "9848011111"}
+        self.assertContains(self.slip(**new), "Different person, same family phone")
+        self.assertEqual(m.PaddyPurchase.objects.count(), 0)
+        self.slip(**new, new_farmer_shared="on")
+        self.assertEqual(m.PaddyPurchase.objects.get().farmer.name, "Bandi Lakshmi")
+
+    def test_bad_links_do_not_break_lists(self):
+        for q in ("?from=bad", "?variety=abc", "?to=2026-99-99", "?page=zzz"):
+            self.assertEqual(self.client.get(reverse("purchases_list") + q).status_code, 200, q)
+
+    def test_never_redirects_to_another_site(self):
+        r = self.client.post(reverse("farmers_new") + "?next=//evil.example", {
+            "kind": "FARMER", "name": "Test Person", "phone": "9000011111", "active": "on", "land_acres": "0", "district": "Wanaparthy"})
+        self.assertEqual(r.status_code, 302)
+        self.assertNotIn("evil", r["Location"])
+
+    def test_password_guessing_is_slowed(self):
+        cache.clear()
+        self.client.logout()
+        for _ in range(8):
+            self.client.post(reverse("login"), {"username": "clerk", "password": "wrong"})
+        r = self.client.post(reverse("login"), {"username": "clerk", "password": "pass1234"})
+        self.assertContains(r, "Too many wrong tries", status_code=429)
+        cache.clear()
+
+    def test_buyer_state_follows_gstin(self):
+        form = {"name": "AP Traders", "kind": "TRADER", "gstin": "37ABCDE1234F1Z5", "state_name": "Telangana", "state_code": "36",
+                "country": "India", "credit_days": "10", "opening_balance": "0", "active": "on"}
+        self.client.post(reverse("buyers_new"), form)
+        b = m.Buyer.objects.get(name="AP Traders")
+        self.assertEqual((b.state_code, b.state_name), ("37", "Andhra Pradesh"))
+
+    def test_friendly_missing_page(self):
+        self.assertContains(self.client.get("/farmers/99999/"), "Page not found", status_code=404)

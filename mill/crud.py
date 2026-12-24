@@ -3,12 +3,13 @@ import csv
 from datetime import date
 
 from django.contrib import messages
+from django.core.exceptions import ValidationError
 from django.core.paginator import Paginator
 from django.db.models import ProtectedError, Q
 from django.http import HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import path, reverse
-from django.utils.html import format_html
+from django.utils.http import url_has_allowed_host_and_scheme
 
 from .roles import manager_view, staff_view
 from .templatetags.mill_tags import badge
@@ -29,6 +30,21 @@ def fmt(value, kind):
     if kind == "bool":
         return "Yes" if value else "No"
     return value
+
+
+def safe_filter(qs, **cond):
+    """A mistyped date or an old link simply isn't applied, instead of breaking the page."""
+    try:
+        return qs.filter(**cond), True
+    except (ValueError, ValidationError):
+        return qs, False
+
+
+def csv_text(v):
+    """Excel runs cells that start with = or @ as formulas; a leading quote keeps them as plain text."""
+    v = "" if v is None else str(v)
+    risky = v[:1] in ("=", "@", "\t", "\r") or (v[:1] in ("+", "-") and not v[1:].replace(".", "", 1).replace(" ", "").isdigit())
+    return "'" + v if risky else v
 
 
 def resolve(obj, accessor):
@@ -79,14 +95,15 @@ class Crud:
         for field in self.filters:
             val = request.GET.get(field)
             if val not in (None, ""):
-                qs = qs.filter(**{field: val})
-                active[field] = val
+                qs, ok = safe_filter(qs, **{field: val})
+                if ok:
+                    active[field] = val
         if self.date_field:
             frm, to = request.GET.get("from"), request.GET.get("to")
             if frm:
-                qs = qs.filter(**{f"{self.date_field}__gte": frm})
+                qs, _ = safe_filter(qs, **{f"{self.date_field}__gte": frm})
             if to:
-                qs = qs.filter(**{f"{self.date_field}__lte": to})
+                qs, _ = safe_filter(qs, **{f"{self.date_field}__lte": to})
         return qs, q, active
 
     def filter_options(self, active):
@@ -138,7 +155,7 @@ class Crud:
                 v = getattr(o, f.name)
                 if f.choices:
                     v = getattr(o, f"get_{f.name}_display")()
-                row.append("" if v is None else str(v))
+                row.append(csv_text(v))
             w.writerow(row)
         return resp
 
@@ -153,7 +170,7 @@ class Crud:
             form.save_m2m()
             messages.success(request, f"Saved {self.model._meta.verbose_name} “{o}”.")
             nxt = request.GET.get("next")
-            if nxt and nxt.startswith("/"):
+            if nxt and url_has_allowed_host_and_scheme(nxt, allowed_hosts={request.get_host()}):
                 return redirect(nxt)
             return redirect(self.url_for(o) if self.detail else reverse(f"{self.slug}_list"))
         return render(request, "mill/form.html", {

@@ -4,6 +4,7 @@ from datetime import timedelta
 from decimal import Decimal
 from urllib.parse import quote
 
+from django.conf import settings
 from django.db.models import Count, Q, Sum
 from django.db.models.functions import TruncMonth
 from django.utils import timezone
@@ -11,7 +12,7 @@ from django.utils import timezone
 from .utils import inr
 from .models import (
     D0, CMRAllotment, CMRDelivery, CompanyProfile, Document, Expense, FarmerPayment, LabourPayment,
-    LabourWork, Machine, MaintenanceLog, MillingBatch, MillingOutput, PaddyPurchase, PaddyVariety,
+    DailyRate, LabourWork, Machine, MaintenanceLog, MillingBatch, MillingOutput, PaddyPurchase, PaddyVariety,
     Product, Reminder, Sale, SaleItem, StockAdjustment, StockHold, BuyerReceipt, r2, r3,
 )
 
@@ -298,6 +299,58 @@ def reminders():
 
 
 # ---------------------------------------------------------------------------
+# Today's rate board
+# ---------------------------------------------------------------------------
+def rate_history(field):
+    """{variety or product id: its newest rates, newest first (at most 8)}"""
+    out = {}
+    for r in DailyRate.objects.filter(date__lte=timezone.localdate(), **{f"{field}__isnull": False}):
+        rows = out.setdefault(getattr(r, f"{field}_id"), [])
+        if len(rows) < 8:
+            rows.append(r)
+    return out
+
+
+def _spark(rates):
+    """Points of a small 60x20 trend line, oldest to newest."""
+    lo, hi = min(rates), max(rates)
+    if len(rates) < 3 or lo == hi:
+        return ""
+    step = 56 / (len(rates) - 1)
+    return " ".join(f"{2 + i * step:.1f},{17 - float((r - lo) / (hi - lo)) * 14:.1f}" for i, r in enumerate(rates))
+
+
+def rate_board():
+    today = timezone.localdate()
+    groups, updated = [], None
+    for field, model, title, te in (("variety", PaddyVariety, "We buy paddy at", "వడ్ల కొనుగోలు ధర"),
+                                    ("product", Product, "We sell at", "అమ్మకం ధర")):
+        history, rows = rate_history(field), []
+        for item in model.objects.filter(active=True):
+            if item.pk not in history:
+                continue
+            new, *older = history[item.pk]
+            change = new.rate - older[0].rate if older else None
+            rows.append({"name": item.name, "rate": new.rate, "date": new.date, "is_today": new.date == today, "auto": new.source == "MARKET", "market_date": new.market_date,
+                         "change": change, "drop": -change if change is not None else None,
+                         "spark": _spark([x.rate for x in reversed(history[item.pk])])})
+            # An automatic rate counts as live only if the market itself reported today.
+            if new.date == today and (new.source == "MANUAL" or new.market_date == today):
+                updated = max(updated or new.updated_at, new.updated_at)
+        if rows:
+            groups.append({"title": title, "te": te, "rows": rows})
+    from .market import market_board
+    c = CompanyProfile.get()
+    return {"groups": groups, "set_today": updated is not None, "updated": updated, "market": market_board(),
+            "connected": bool(c.market_api_key), "place": c.market_place}
+
+
+def rates_set_today(field):
+    return dict(DailyRate.objects.filter(date=timezone.localdate(), **{f"{field}__isnull": False})
+                .values_list(f"{field}_id", "rate"))
+
+
+# ---------------------------------------------------------------------------
 # WhatsApp click-to-send (free: opens WhatsApp / WhatsApp Web with the text filled in)
 # ---------------------------------------------------------------------------
 def whatsapp_link(phone, text):
@@ -306,6 +359,8 @@ def whatsapp_link(phone, text):
         digits = "91" + digits
     if len(digits) < 11:
         return None
+    if settings.MILLDESK_DEMO:  # no number: WhatsApp asks who to send to, so nobody is messaged by mistake
+        return f"https://wa.me/?text={quote(text)}"
     return f"https://wa.me/{digits}?text={quote(text)}"
 
 

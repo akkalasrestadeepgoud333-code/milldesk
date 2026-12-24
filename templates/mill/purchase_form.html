@@ -14,8 +14,8 @@
     <div class="fieldset"><h3>Paddy from</h3>
       <div class="form-grid">{% include "mill/_fields.html" with fields=form|pick:"date,source,farmer,cmr_allotment,variety,broker" %}</div>
       <div class="new-box" id="new-farmer" {% if not form.show_new_farmer %}hidden{% endif %}>
-        <h4>New farmer: the name typed above is used</h4>
-        <div class="form-grid">{% include "mill/_fields.html" with fields=form|pick:"new_farmer_phone,new_farmer_village,new_farmer_father" %}</div>
+        <h4>New farmer</h4>
+        <div class="form-grid">{% include "mill/_fields.html" with fields=form|pick:"new_farmer_phone,new_farmer_village,new_farmer_father" %}{% if form.ask_shared %}{% include "mill/_fields.html" with fields=form|pick:"new_farmer_shared" %}{% endif %}</div>
         <p class="small muted" style="margin-top:var(--space-2)">Bank details can be added later from the farmer's page. You'll get a reminder before the payment date.</p>
       </div>
     </div>
@@ -104,7 +104,7 @@
     const v = document.getElementsByName('variety')[0];
     if (e.detail.variety && !v.value) { v.value = e.detail.variety; v.dispatchEvent(new Event('change')); }
   });
-  farmerBox.addEventListener('lookup:new', () => { newBox.hidden = false; document.getElementsByName('new_farmer_phone')[0].focus(); });
+  farmerBox.addEventListener('lookup:new', e => { newBox.hidden = false; if (e.detail.named) document.getElementsByName('new_farmer_phone')[0].focus(); });
   farmerBox.addEventListener('lookup:clear', () => { newBox.hidden = true; });
   document.getElementById('pform').addEventListener('input', calc);
   toggle(); calc();

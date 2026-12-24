@@ -1,0 +1,27 @@
+{% extends "mill/base.html" %}{% load mill_tags %}
+{% block title %}Today's rates{% endblock %}{% block topbar %}Today's rates{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>Today's Rates</h1><p>{{ today|date:"l, j F Y" }} · ₹ per quintal</p></div>
+  <div class="actions"><button class="btn" type="button" id="same">Same as Last Time</button>
+    {% if r.connected %}<form method="post" action="{% url 'rates_market' %}">{% csrf_token %}<button class="btn btn-tinted" type="submit">Check Market Now</button></form>{% endif %}</div></div>
+<div class="messages"><div class="msg {% if company.market_error %}warning{% endif %}">{% icon 'chart' 18 %}<span>
+  {% if not r.connected %}<b>Market prices are not connected.</b> {% if is_manager %}<a href="{% url 'settings' %}#market">Add the free government key</a> and paddy rates will follow the {{ r.place }} market.{% else %}Ask a manager to add the free key in Settings.{% endif %}
+  {% elif company.market_error %}{{ company.market_error }}
+  {% elif company.auto_rates %}<b>Paddy rates follow the {{ r.place }} market.</b> Type a rate to use your own for today. Empty the box to follow the market again.
+  {% else %}Automatic rates are switched off in Settings. Market prices are shown for information.{% endif %}
+  {% if company.market_checked_at and r.connected %}<span class="muted">Last checked {{ company.market_checked_at|date:"j M, g:i A" }}.</span>{% endif %}</span></div></div>
+<form method="post" class="card" novalidate>{% csrf_token %}
+  {% if errors %}<div class="form-errors">{{ errors|join:" " }}</div>{% endif %}
+  {% for g in groups %}<div class="fieldset"><h3>{{ g.title }}</h3><div class="form-grid">
+    {% for x in g.rows %}<div class="field"><label for="{{ x.key }}">{{ x.name }}</label>
+      <input type="text" inputmode="decimal" autocomplete="off" id="{{ x.key }}" name="{{ x.key }}" value="{{ x.value }}" data-last="{{ x.last }}" placeholder="{% if x.auto %}{{ x.auto.rate|floatformat:"0" }}{% else %}{{ x.last }}{% endif %}">
+      <div class="help">{% if x.value %}Your rate for today{% elif x.auto %}Automatic: ₹{{ x.auto.rate|inr0 }} from the market of {{ x.auto.market_date|date:"j M" }}{% elif x.last %}Last: ₹{{ x.last }} on {{ x.last_date|date:"j M" }}{% else %}No rate yet{% endif %}</div></div>{% endfor %}
+  </div></div>{% endfor %}
+  <div class="form-actions"><a class="btn" href="{% url 'dashboard' %}">Cancel</a>
+    <button class="btn btn-primary" type="submit">{% icon 'check' 16 %} Save Rates</button></div>
+</form>
+<script>
+  document.getElementById('same').addEventListener('click', () =>
+    document.querySelectorAll('input[data-last]').forEach(i => { if (!i.value) i.value = i.dataset.last; }));
+</script>
+{% endblock %}
