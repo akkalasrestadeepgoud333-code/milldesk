@@ -12,6 +12,7 @@ import socket
 import sqlite3
 import subprocess
 import sys
+import time
 import urllib.request
 import zipfile
 from pathlib import Path, PurePosixPath
@@ -26,6 +27,8 @@ WORK = BASE / "updates"
 STATE, OLD, DB_COPY, FAILS = WORK / "in_progress.json", WORK / "previous", WORK / "before.sqlite3", WORK / "failed.json"
 DB = BASE / "data" / "milldesk.sqlite3"
 MAX_TRIES = 3
+ALREADY_OPEN = 3  # exit code: start.bat then only opens the browser
+LOCK_PORT = 47853  # held while this runs, so a second start.bat cannot disturb an update
 
 
 def number(text):
@@ -127,19 +130,48 @@ def install(files):
     STATE.unlink()
 
 
+def latest_version():
+    """The published version. When Windows has just started, the Wi-Fi gets up to 45 seconds to connect."""
+    until = time.time() + (45 if "auto" in sys.argv[1:] else 0)
+    while True:
+        try:
+            return fetch(VERSION_URL, 6).decode().strip()
+        except OSError:
+            if time.time() >= until:
+                raise
+            time.sleep(3)
+
+
+def is_open():
+    with socket.socket() as s:
+        s.settimeout(0.5)
+        return s.connect_ex(("127.0.0.1", 8000)) == 0
+
+
 def main():
+    if is_open():
+        sys.exit(ALREADY_OPEN)
+    lock = socket.socket()
+    try:
+        lock.bind(("127.0.0.1", LOCK_PORT))
+    except OSError:
+        print("MillDesk is already starting in another window.")
+        sys.exit(ALREADY_OPEN)
+    try:
+        update()
+    finally:
+        lock.close()
+
+
+def update():
     if STATE.exists():
         put_back()
         print("The last update was interrupted. MillDesk went back to the version before it.")
     if (BASE / ".git").exists() or os.environ.get("MILLDESK_NO_UPDATE") == "1":
         return  # the developer's own copy
-    with socket.socket() as s:
-        s.settimeout(0.5)
-        if s.connect_ex(("127.0.0.1", 8000)) == 0:
-            return  # MillDesk is already open in another window
     mine = (BASE / "VERSION").read_text(encoding="utf-8").strip()
     try:
-        latest = fetch(VERSION_URL, 6).decode().strip()
+        latest = latest_version()
         if number(latest) <= number(mine):
             return
     except (OSError, ValueError):

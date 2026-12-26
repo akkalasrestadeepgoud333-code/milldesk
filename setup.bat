@@ -12,5 +12,7 @@ python manage.py setup_mill --ask || (pause & exit /b 1)
 python manage.py collectstatic --noinput >nul
 echo.
 echo Setup done. Write down the manager ID and password shown above.
-echo Next: double-click start.bat
+python shortcuts.py
+echo.
+echo Next: double-click the MillDesk icon on the desktop.
 pause

@@ -9,10 +9,10 @@ MillDesk covers paddy inward, farmer payments, milling, government CMR quality c
 1. Install **Python** (free) from python.org. On the first installer screen, tick **"Add python.exe to PATH"**.
 2. Copy the `milldesk` folder to the mill PC, for example `C:\MillDesk`.
 3. Double-click **`setup.bat`**. When it asks, **type a password of your own** (at least 6 characters) for the `manager` login, and write it down.
-4. Double-click **`start.bat`**. If Windows Firewall asks, click **Allow** for *Private networks*.
+4. Double-click the **MillDesk icon** setup put on the desktop (or `start.bat`). If Windows Firewall asks, click **Allow** for *Private networks*.
 5. Open `http://localhost:8000` on that PC. On other PCs or phones, open `http://<this PC's IPv4 address>:8000` (start.bat shows the address).
 
-**Start automatically:** press `Win + R`, type `shell:startup`, and put a shortcut to `start.bat` in that folder.
+**Starts by itself** when someone signs in to Windows. To stop that, press `Win + R`, type `shell:startup`, and delete MillDesk there. If the MillDesk folder is moved, run `python shortcuts.py` in it once.
 **Owner on a phone:** open `http://<PC address>:8000/owner/`, then use *Add to Home Screen* so it opens like an app.
 
 **Demo:** `demo.bat` opens a separate copy with two months of sample data (password `demo1234` for the `manager`, `clerk` and `owner` logins). It never touches the real books.
