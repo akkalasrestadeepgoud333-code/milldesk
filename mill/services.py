@@ -474,10 +474,12 @@ def daily_report(day, c=None):
     return "\n".join(lines)
 
 
-def daily_report_link(day):
+def daily_report_links(day):
+    """The message, a link for each saved person, and one where WhatsApp asks who to send it to."""
     c = CompanyProfile.get()
     text = daily_report(day, c)
-    return whatsapp_link(c.report_phone, text) or f"https://wa.me/?text={quote(text)}"
+    return {"text": text, "anyone": f"https://wa.me/?text={quote(text)}", "demo": settings.MILLDESK_DEMO,
+            "people": [{"name": name, "number": number, "link": whatsapp_link(number, text)} for name, number in c.report_people]}
 
 
 def farmer_due_message(p, bal, c=None):

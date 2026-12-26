@@ -7,10 +7,23 @@
     <a class="btn" href="?day={{ prev|date:'Y-m-d' }}" aria-label="Previous day">{% icon 'chevron-left' 16 %}</a>
     <input type="date" name="day" value="{{ day|date:'Y-m-d' }}" onchange="this.form.submit()" style="width:auto" aria-label="Day">
     <a class="btn" href="?day={{ next|date:'Y-m-d' }}" aria-label="Next day">{% icon 'chevron-right' 16 %}</a>
-    <a class="btn btn-wa" href="{{ report }}" target="_blank" rel="noopener">{% icon 'message' 16 %} Send Report</a>
+    <button class="btn btn-wa" type="button" id="report-open" aria-expanded="false" aria-controls="report-box">{% icon 'message' 16 %} Send Report</button>
     <button class="btn" type="button" onclick="print()">{% icon 'printer' 16 %} Print</button>
   </form>
 </div>
+<section class="card no-print" id="report-box" hidden style="margin-bottom:var(--space-5)">
+  <div class="card-head"><h2>Send this day's report</h2></div>
+  {% if report.people %}<p class="small muted" style="margin-bottom:var(--space-2)">Saved numbers. WhatsApp sends to one person at a time, so press each one.</p>
+  <div class="actions" style="margin-bottom:var(--space-4)">{% for p in report.people %}<a class="btn btn-wa report-to" href="{{ p.link }}" target="_blank" rel="noopener">{% icon 'message' 16 %} <span>{% if p.name %}{{ p.name }} · {% endif %}{{ p.number }}</span></a>{% endfor %}</div>{% endif %}
+  <form id="report-form" class="field" novalidate><label for="report-number">Send to another number</label>
+    <div class="actions"><input id="report-number" type="tel" inputmode="tel" autocomplete="off" placeholder="10-digit mobile" style="width:auto;flex:0 1 220px">
+      <button class="btn btn-wa" type="submit">Send</button>
+      <a class="btn" href="{{ report.anyone }}" target="_blank" rel="noopener">Choose in WhatsApp</a></div>
+    <div class="errors" id="report-error" role="alert"></div></form>
+  {% if report.demo %}<p class="small muted">Demo: no number is passed to WhatsApp, so nobody is messaged by mistake.</p>{% endif %}
+  <details class="small" style="margin-top:var(--space-3)"><summary>See the message</summary><pre style="white-space:pre-wrap;font:inherit;margin-top:var(--space-2)">{{ report.text }}</pre></details>
+  {% if is_manager %}<p class="small muted" style="margin-top:var(--space-3)">Save numbers used often in <a href="{% url 'settings' %}#f-report_phone">Settings</a>.</p>{% endif %}
+</section>
 <div class="stats">
   <div class="stat"><div class="stat-label">Cash paid out</div><div class="stat-value">₹{{ cash_out|inr0 }}</div></div>
   <div class="stat"><div class="stat-label">Cash received</div><div class="stat-value">₹{{ cash_in|inr0 }}</div></div>
@@ -53,4 +66,23 @@
 </div>
 {% if not purchases and not payments and not sales and not receipts and not batches and not expenses and not advances and not buyer_advances and not labour and not deliveries %}
 <div class="card empty"><strong>Nothing recorded</strong>No entries on this day.</div>{% endif %}
+{% endblock %}
+{% block scripts %}
+<script>
+(() => {
+  const open = document.getElementById('report-open'), box = document.getElementById('report-box');
+  const number = document.getElementById('report-number'), error = document.getElementById('report-error');
+  open.addEventListener('click', () => { box.hidden = !box.hidden; open.setAttribute('aria-expanded', String(!box.hidden)); });
+  box.querySelectorAll('.report-to').forEach(a => a.addEventListener('click', () => {
+    if (!a.dataset.done) { a.dataset.done = '1'; a.querySelector('span').textContent += ' (opened)'; } }));
+  document.getElementById('report-form').addEventListener('submit', e => {
+    e.preventDefault();
+    let d = number.value.replace(/\D/g, '');
+    if (d.length === 12 && d.startsWith('91')) d = d.slice(2); else if (d.length === 11 && d[0] === '0') d = d.slice(1);
+    error.textContent = /^[6-9]\d{9}$/.test(d) ? '' : 'Enter a 10-digit mobile number.';
+    if (error.textContent) { number.focus(); return; }
+    window.open('{{ report.anyone|escapejs }}'{% if not report.demo %}.replace('wa.me/?', 'wa.me/91' + d + '?'){% endif %}, '_blank', 'noopener');
+  });
+})();
+</script>
 {% endblock %}

@@ -106,9 +106,9 @@ class CompanyProfile(models.Model):
         max_length=2, choices=[("te", "Telugu"), ("en", "English")], default="te",
     )
 
-    report_phone = models.CharField(
-        "WhatsApp number for the daily report", max_length=15, blank=True,
-        help_text="Who gets “Send Report” from the Day book. Leave empty to choose the person in WhatsApp each time.",
+    report_phone = models.TextField(
+        "WhatsApp numbers for the daily report", blank=True,
+        help_text="One person per line, with a name if you like. Example: Owner 98480 12345",
     )
 
     # Market prices
@@ -137,6 +137,16 @@ class CompanyProfile(models.Model):
 
     def __str__(self):
         return self.name
+
+    @property
+    def report_people(self):
+        """[(name, number)] from the lines saved in report_phone, e.g. "Owner 9848012345"."""
+        out = []
+        for line in self.report_phone.splitlines():
+            name, _, number = line.strip().rpartition(" ")
+            if number:
+                out.append((name, number))
+        return out
 
     @classmethod
     def get(cls):

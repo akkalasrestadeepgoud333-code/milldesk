@@ -757,8 +757,24 @@ class CompanyForm(StyledForm):
         fields = "__all__"
 
     def clean_report_phone(self):
-        text = self.cleaned_data["report_phone"].strip()
-        return clean_mobile(text) if text else ""
+        """Each line becomes "Name 9848012345". Commas also separate people."""
+        lines, seen = [], set()
+        for line in re.split(r"[\n,;]+", self.cleaned_data["report_phone"]):
+            line = line.strip()
+            if not line:
+                continue
+            # The last 10 digits (with +91 or 0 before them), so a name like "Son 2" keeps its own number.
+            found = re.search(r"(?:\+?91[\s-]*|0)?(?:\d[\s-]*){10}$", line) or re.search(r"\+?\d[\d\s-]*$", line)
+            if not found:
+                raise forms.ValidationError(f"“{line[:40]}” has no phone number at the end.")
+            try:
+                number = clean_mobile(found.group())
+            except forms.ValidationError as e:
+                raise forms.ValidationError(f"“{line[:40]}”: {' '.join(e.messages)}")
+            if number not in seen:
+                seen.add(number)
+                lines.append(f"{line[:found.start()].strip(' :-')} {number}".strip())
+        return "\n".join(lines)
 
     def clean_backup_folder(self):
         text = self.cleaned_data["backup_folder"].strip().strip('"').strip()

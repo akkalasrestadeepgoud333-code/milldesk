@@ -803,13 +803,22 @@ class ClientChangeTests(Base):
         self.assertNotIn("rofit", text)
         old = s.daily_report(empty)
         self.assertNotIn("Stock now", old)
-        self.assertTrue(s.daily_report_link(self.today).startswith("https://wa.me/?text="))
-        m.CompanyProfile.objects.update(report_phone="9848011111")
+        self.assertContains(self.client.get("/daybook/"), "Send to another number")  # works with nobody saved
+        self.client.force_login(self.manager)
+        form = self.client.get("/settings/").context["form"]
+        data = {k: v for k, v in form.initial.items() if v is not None and v is not False}
+        self.assertContains(self.client.post("/settings/", {**data, "report_phone": "Owner 98480"}), "“Owner 98480”")
+        self.assertContains(self.client.post("/settings/", {**data, "report_phone": "Owner"}), "has no phone number")
+        r = self.client.post("/settings/", {**data, "report_phone": "Owner: +91 98480 11111\r\n\r\n9848022222, Son 2 09848033333\nAgain 9848011111"})
+        self.assertEqual(r.status_code, 302)
+        self.assertEqual(m.CompanyProfile.get().report_people, [("Owner", "9848011111"), ("", "9848022222"), ("Son 2", "9848033333")])
         with self.settings(MILLDESK_DEMO=False):
-            link = self.client.get("/daybook/").context["report"]
-        self.assertTrue(link.startswith("https://wa.me/919848011111?text="))
-        self.assertIn("2 trucks, 150 qtl", unquote(link))
-        self.assertContains(self.client.get("/daybook/"), "Send Report")
+            page = self.client.get("/daybook/")
+        links = [x["link"] for x in page.context["report"]["people"]]
+        self.assertEqual([x.split("?")[0] for x in links],
+                         [f"https://wa.me/91{n}" for n in ("9848011111", "9848022222", "9848033333")])
+        self.assertIn("2 trucks, 150 qtl", unquote(links[0]))
+        self.assertContains(page, "Owner · 9848011111")
 
     def test_farmer_and_trader_are_separate_sources(self):
         page = self.client.get("/purchases/new/")

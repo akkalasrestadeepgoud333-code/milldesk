@@ -837,7 +837,7 @@ def daybook(request):
     except ValueError:
         day = timezone.localdate()
     return render(request, "mill/daybook.html", {
-        "day": day, "prev": day - timedelta(days=1), "next": day + timedelta(days=1), "report": s.daily_report_link(day),
+        "day": day, "prev": day - timedelta(days=1), "next": day + timedelta(days=1), "report": s.daily_report_links(day),
         "purchases": m.PaddyPurchase.objects.filter(date=day).select_related("farmer", "variety", "cmr_allotment"),
         "payments": m.FarmerPayment.objects.filter(date=day).exclude(mode=m.ADV).select_related("purchase__farmer", "from_account"),
         "advances": m.FarmerAdvance.objects.filter(date=day).select_related("farmer", "from_account"),
