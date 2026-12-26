@@ -756,6 +756,10 @@ class CompanyForm(StyledForm):
         model = m.CompanyProfile
         fields = "__all__"
 
+    def clean_report_phone(self):
+        text = self.cleaned_data["report_phone"].strip()
+        return clean_mobile(text) if text else ""
+
     def clean_backup_folder(self):
         text = self.cleaned_data["backup_folder"].strip().strip('"').strip()
         # Checked only when changed, so an unplugged pen drive never blocks saving the other settings.

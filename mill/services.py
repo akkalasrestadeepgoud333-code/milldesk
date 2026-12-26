@@ -429,6 +429,57 @@ def whatsapp_link(phone, text):
     return f"https://wa.me/{digits}?text={quote(text)}"
 
 
+def daily_report(day, c=None):
+    """One day's work as a short WhatsApp message. Profit is left out, because clerks send it too."""
+    c = c or CompanyProfile.get()
+    lines = [f"*{c.name}*", f"Daily report: {day:%d %b %Y}"]
+
+    def add(title, rows):
+        if rows:
+            lines.extend(["", f"*{title}*", *rows])
+
+    def by_name(qs, name, field, divide=1):
+        return [f"{n}: {r3(q / divide).normalize():f} qtl" for n, q in
+                qs.values(name).annotate(q=Sum(field)).order_by(name).values_list(name, "q") if q]
+
+    slips = PaddyPurchase.objects.filter(date=day)
+    trucks, waiting = slips.count(), slips.filter(awaiting_tare=True).count()
+    bought = slips.filter(source__in=PaddyPurchase.BOUGHT)
+    add("Paddy received", trucks and [
+        f"{trucks} truck{'' if trucks == 1 else 's'}, {r3(_sum(slips, 'final_weight_kg') / 100).normalize():f} qtl",
+        *by_name(slips, "variety__name", "final_weight_kg", 100),
+        *([f"Amount payable: ₹{inr(_sum(bought, 'net_payable'), 0)}"] if bought.exists() else []),
+        *([f"{waiting} waiting for empty weight"] if waiting else [])])
+    batches = MillingBatch.objects.filter(date=day)
+    add("Milling", batches.exists() and [
+        f"Paddy used: {r3(_sum(batches, 'paddy_qtl')).normalize():f} qtl",
+        *by_name(MillingOutput.objects.filter(batch__date=day), "product__name", "qty_qtl")])
+    sales = Sale.objects.filter(date=day)
+    count = sales.count()
+    add("Sales", count and [
+        f"{count} invoice{'' if count == 1 else 's'}, ₹{inr(_sum(sales, 'grand_total'), 0)}",
+        *by_name(SaleItem.objects.filter(sale__date=day), "product__name", "qty_qtl")])
+    spent = _sum(Expense.objects.filter(date=day), "amount")
+    wages = _sum(LabourPayment.objects.filter(date=day), "amount")
+    money = [("Paid to farmers and traders", money_out(date=day)), ("Received from buyers", money_in(date=day)),
+             ("Expenses", spent), ("Labour paid", wages)]
+    add("Money", [f"{name}: ₹{inr(amount, 0)}" for name, amount in money if amount])
+    if len(lines) == 2:
+        lines.extend(["", "No entries on this day."])
+    if day == timezone.localdate():  # stock and dues are only known as they stand now
+        stock = [(str(r["variety"]), r["balance"]) for r in paddy_stock()] + [(r["product"].name, r["balance"]) for r in product_stock()]
+        add("Stock now", [f"{name}: {q.normalize():f} qtl" for name, q in stock if q])
+        add("Pending now", [f"To pay farmers and traders: ₹{inr(sum((b for _, b in farmer_dues()), D0), 0)}",
+                            f"To collect from buyers: ₹{inr(sum((b for _, b in buyer_dues()), D0), 0)}"])
+    return "\n".join(lines)
+
+
+def daily_report_link(day):
+    c = CompanyProfile.get()
+    text = daily_report(day, c)
+    return whatsapp_link(c.report_phone, text) or f"https://wa.me/?text={quote(text)}"
+
+
 def farmer_due_message(p, bal, c=None):
     c = c or CompanyProfile.get()
     if c.whatsapp_language == "te":

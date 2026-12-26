@@ -67,6 +67,8 @@ Free websites pause after a month. Log in and press **"Run until 1 month from to
 
 **Reminders** (the red number in the menu) collect everything due: farmer payments after the buffer, buyer dues, lots waiting for FCI results, rejected lots, the CMR deadline, bank-guarantee expiry, machine service, licence expiry, held-stock review dates and low stock. The **WhatsApp** buttons open WhatsApp with the message already written (Telugu or English) to send for free. Paid SMS isn't used.
 
+**Daily report:** open **Day book** and press **Send Report**. WhatsApp opens with the day's paddy, milling, sales, money, stock and dues already written; just press send. Set the number once in **Settings → WhatsApp number for the daily report**. Profit is never included.
+
 ## 4. Before going live (fill in Settings)
 
 - **GSTIN and bank details** (account number, bank, branch & IFSC). They print on every invoice and aren't stored in the code.

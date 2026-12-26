@@ -6,7 +6,7 @@ from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 from django.test import Client
 
-PAGES = ["/dashboard/", "/purchases/", "/purchases/new/", "/milling/new/", "/sales/new/", "/stock/", "/payments/run/",
+PAGES = ["/dashboard/", "/daybook/", "/purchases/", "/purchases/new/", "/milling/new/", "/sales/new/", "/stock/", "/payments/run/",
          "/reports/", "/settings/", "/owner/"]
 
 

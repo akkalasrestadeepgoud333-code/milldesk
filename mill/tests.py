@@ -783,6 +783,34 @@ class ClientChangeTests(Base):
             call_command("setup_mill", ask=True, stdout=io.StringIO())
         self.assertTrue(User.objects.get(username="manager").check_password("mill2026"))
 
+    def test_daily_report_for_whatsapp(self):
+        from urllib.parse import unquote
+        empty = self.today - timedelta(days=30)
+        self.assertIn("No entries on this day.", s.daily_report(empty))
+        p = self.slip(qtl=100)
+        self.slip(qtl=50, source="TRADER")
+        m.FarmerPayment.objects.create(purchase=p, amount=D(40000), mode="CASH")
+        b = m.MillingBatch.objects.create(date=self.today, variety=self.v, paddy_qtl=D(100))
+        sortex = m.Product.objects.get(name="Broken Rice - Sortex")
+        m.MillingOutput.objects.create(batch=b, product=self.rice, qty_qtl=D(67))
+        m.MillingOutput.objects.create(batch=b, product=sortex, qty_qtl=D("1.5"))
+        self.invoice(54300)
+        text = s.daily_report(self.today)
+        for line in ("2 trucks, 150 qtl", "Amount payable: ₹1,50,000", "Paddy used: 100 qtl", "Broken Rice - Sortex: 1.5 qtl",
+                     "1 invoice, ₹54,300", "Paid to farmers and traders: ₹40,000", "RNR Rice: 57 qtl",
+                     "To pay farmers and traders: ₹1,10,000", "To collect from buyers: ₹54,300"):
+            self.assertIn(line + "\n", text + "\n")
+        self.assertNotIn("rofit", text)
+        old = s.daily_report(empty)
+        self.assertNotIn("Stock now", old)
+        self.assertTrue(s.daily_report_link(self.today).startswith("https://wa.me/?text="))
+        m.CompanyProfile.objects.update(report_phone="9848011111")
+        with self.settings(MILLDESK_DEMO=False):
+            link = self.client.get("/daybook/").context["report"]
+        self.assertTrue(link.startswith("https://wa.me/919848011111?text="))
+        self.assertIn("2 trucks, 150 qtl", unquote(link))
+        self.assertContains(self.client.get("/daybook/"), "Send Report")
+
     def test_farmer_and_trader_are_separate_sources(self):
         page = self.client.get("/purchases/new/")
         for text in ("Bought from farmer<", "Bought from trader<"):

@@ -106,6 +106,11 @@ class CompanyProfile(models.Model):
         max_length=2, choices=[("te", "Telugu"), ("en", "English")], default="te",
     )
 
+    report_phone = models.CharField(
+        "WhatsApp number for the daily report", max_length=15, blank=True,
+        help_text="Who gets “Send Report” from the Day book. Leave empty to choose the person in WhatsApp each time.",
+    )
+
     # Market prices
     market_api_key = models.CharField(
         "Market price key (optional)", max_length=100, blank=True,

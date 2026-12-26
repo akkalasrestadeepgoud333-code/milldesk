@@ -7,6 +7,7 @@
     <a class="btn" href="?day={{ prev|date:'Y-m-d' }}" aria-label="Previous day">{% icon 'chevron-left' 16 %}</a>
     <input type="date" name="day" value="{{ day|date:'Y-m-d' }}" onchange="this.form.submit()" style="width:auto" aria-label="Day">
     <a class="btn" href="?day={{ next|date:'Y-m-d' }}" aria-label="Next day">{% icon 'chevron-right' 16 %}</a>
+    <a class="btn btn-wa" href="{{ report }}" target="_blank" rel="noopener">{% icon 'message' 16 %} Send Report</a>
     <button class="btn" type="button" onclick="print()">{% icon 'printer' 16 %} Print</button>
   </form>
 </div>
