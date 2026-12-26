@@ -6,14 +6,18 @@
   {% for g in r.groups %}<h3>{{ g.title }}{% if owner %} · {{ g.te }}{% endif %}</h3>
   <div class="rates-grid">{% for x in g.rows %}<div class="rate {% if not x.is_today %}old{% endif %}">
     <div class="rate-name">{{ x.name }}</div>
-    <div class="rate-line"><span class="rate-value" data-k="{{ g.title }}{{ x.name }}">₹{{ x.rate|inr0 }}</span>{% if x.spark %}<svg class="spark {% if x.change > 0 %}up{% elif x.change < 0 %}down{% endif %}" viewBox="0 0 60 20" width="60" height="20" aria-hidden="true"><polyline points="{{ x.spark }}"/></svg>{% endif %}</div>
-    {% if not x.is_today %}<div class="rate-note">Rate of {{ x.date|date:"j M" }}</div>
+    <div class="rate-line">{% if x.rate is None %}<span class="rate-value">—</span>{% else %}<span class="rate-value" data-k="{{ g.title }}{{ x.name }}">₹{{ x.rate|inr0 }}</span>{% endif %}{% if x.spark %}<svg class="spark {% if x.change > 0 %}up{% elif x.change < 0 %}down{% endif %}" viewBox="0 0 60 20" width="60" height="20" aria-hidden="true"><polyline points="{{ x.spark }}"/></svg>{% endif %}</div>
+    {% if x.rate is None %}<div class="rate-note">Rate not set yet</div>
+    {% elif not x.is_today %}<div class="rate-note">Rate of {{ x.date|date:"j M" }}</div>
     {% elif x.change > 0 %}<div class="rate-note up">▲ ₹{{ x.change|inr0 }} up</div>
     {% elif x.change < 0 %}<div class="rate-note down">▼ ₹{{ x.drop|inr0 }} down</div>
-    {% elif x.change == 0 %}<div class="rate-note">No change</div>{% endif %}
+    {% elif x.change == 0 and not x.waiting %}<div class="rate-note">No change</div>{% endif %}
     {% if x.auto and x.is_today %}<div class="rate-note">From market, {{ x.market_date|date:"j M" }}</div>{% endif %}</div>{% endfor %}</div>{% endfor %}
   <div class="market">
     <h3>{% if r.market.live %}<span class="market-live">LIVE</span> {% endif %}{% if r.market.near %}Nearest markets{% else %}{{ r.place }} market{% endif %}{% if owner %} · మార్కెట్ ధర{% endif %}{% if r.market.date and not r.market.live %} <span class="market-date">prices of {{ r.market.date|date:"j M" }}</span>{% endif %}</h3>
+    {% if r.connected and r.market_error %}<p class="rate-note">{{ r.market_error }}</p>
+    {% elif r.connected and r.checked and r.market.date and r.market.near %}<p class="rate-note">{{ r.place }} has not published a paddy price. Last checked {{ r.checked|date:"j M, g:i A" }}.</p>
+    {% elif r.connected and r.checked and r.market.date and not r.market.live %}<p class="rate-note">{{ r.place }} has not published today's paddy price yet. The latest is from {{ r.market.date|date:"j M" }}. Last checked {{ r.checked|date:"j M, g:i A" }}.{% if owner %} · ఈరోజు మార్కెట్ ధర ఇంకా రాలేదు.{% endif %}</p>{% endif %}
     {% if r.market.rows %}<div class="rates-grid">{% for p in r.market.rows %}<div class="rate {% if not r.market.live %}old{% endif %}">
       <div class="rate-name">{{ p.variety }}</div><div class="rate-value" data-k="m{{ p.market }}{{ p.variety }}{{ p.grade }}">₹{{ p.modal_price|inr0 }}</div>
       <div class="rate-note">₹{{ p.min_price|inr0 }} to ₹{{ p.max_price|inr0 }}</div><div class="rate-note">{{ p.market }}</div></div>{% endfor %}</div>

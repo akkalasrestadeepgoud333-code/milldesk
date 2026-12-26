@@ -7,7 +7,7 @@
     const text = box.querySelector('input[type=text]'), hidden = box.querySelector('[data-id]');
     const flag = box.querySelector('[data-flag]'), addBtn = box.querySelector('.lookup-add');
     const list = box.querySelector('.lookup-list'), info = box.querySelector('.lookup-info');
-    const kind = box.dataset.kind, newLabel = box.dataset.new;
+    const kind = box.dataset.kind; let newLabel = box.dataset.new;
     let items = [], active = -1, timer = null, stale = false, enter = false, chosenLabel = hidden.value ? text.value : null, seq = 0;
 
     const open = on => { list.hidden = !on; text.setAttribute('aria-expanded', on ? 'true' : 'false'); };
@@ -93,6 +93,7 @@
       if (!text.value.trim()) text.focus();
     });
     mode();
+    box.addEventListener('lookup:label', e => { newLabel = e.detail; mode(); });  // the page can rename "Add as new …"
     list.addEventListener('mousedown', e => {        // mousedown so it fires before the input loses focus
       const li = e.target.closest('li[data-i]'); if (!li) return;
       e.preventDefault(); choose(+li.dataset.i);

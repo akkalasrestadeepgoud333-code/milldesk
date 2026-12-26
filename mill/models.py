@@ -8,9 +8,12 @@ from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 
 from django.conf import settings
-from django.core.validators import MinValueValidator
-from django.db import models
+from django.core.exceptions import ValidationError
+from django.core.validators import MaxValueValidator, MinValueValidator
+from django.db import models, transaction
 from django.db.models import Max, Sum
+from django.db.models.signals import post_delete
+from django.dispatch import receiver
 from django.urls import reverse
 from django.utils import timezone
 
@@ -85,6 +88,12 @@ class CompanyProfile(models.Model):
     )
     hamali_from_farmer = models.BooleanField(
         "Cut unloading hamali from farmer payment", default=False,
+        help_text="Fills in hamali on every new slip: bags × the rate above. Staff can still change it.",
+    )
+    cash_cut_pct = models.DecimalField(
+        "Usual cash cutting %", max_digits=5, decimal_places=2, default=D0,
+        validators=[MinValueValidator(0), MaxValueValidator(100)],
+        help_text="Filled in on every new slip. Keep 0 if it is decided each time.",
     )
     raw_outturn_pct = models.DecimalField("CMR outturn – raw rice %", max_digits=5, decimal_places=2, default=Decimal("67.00"))
     boiled_outturn_pct = models.DecimalField("CMR outturn – boiled rice %", max_digits=5, decimal_places=2, default=Decimal("68.00"))
@@ -99,8 +108,8 @@ class CompanyProfile(models.Model):
 
     # Market prices
     market_api_key = models.CharField(
-        "Market price key (free)", max_length=100, blank=True,
-        help_text="Free from data.gov.in: register, open My Account, and copy the API key here.",
+        "Market price key (optional)", max_length=100, blank=True,
+        help_text="Leave empty: a key is already built in. Only needed to use your own from data.gov.in.",
     )
     market_place = models.CharField("Market to follow", max_length=60, default="Wanaparthy")
     auto_rates = models.BooleanField(
@@ -108,6 +117,14 @@ class CompanyProfile(models.Model):
     )
     market_checked_at = models.DateTimeField(null=True, blank=True, editable=False)
     market_error = models.CharField(max_length=200, blank=True, editable=False)
+
+    # Second copy of every backup
+    backup_folder = models.CharField(
+        "Folder for the second copy", max_length=300, blank=True,
+        help_text=r"A Google Drive folder or a pen drive on the PC that runs MillDesk, e.g. G:\My Drive or E:\. Leave empty for none.",
+    )
+    backup_copied_at = models.DateTimeField(null=True, blank=True, editable=False)
+    backup_error = models.CharField(max_length=200, blank=True, editable=False)
 
     class Meta:
         verbose_name = "Company settings"
@@ -259,6 +276,33 @@ class Farmer(Stamped):
     @property
     def bank_ready(self):
         return bool(self.account_no and self.ifsc)
+
+
+class MillAccount(Stamped):
+    """A bank account money is paid from or received into: the mill's own, or a partner's."""
+    name = models.CharField("Short name", max_length=60, unique=True, help_text="e.g. ICICI current, or the partner's name")
+    holder = models.CharField("Account holder", max_length=120, blank=True)
+    bank_name = models.CharField("Bank", max_length=80, blank=True)
+    account_no = models.CharField("Account number", max_length=30, blank=True)
+    ifsc = models.CharField("IFSC", max_length=11, blank=True)
+    active = models.BooleanField(default=True)
+
+    class Meta:
+        ordering = ["name"]
+        verbose_name = "Bank account"
+
+    def __str__(self):
+        return f"{self.name} ··{self.account_no[-4:]}" if self.account_no else self.name
+
+    @property
+    def paid_out(self):
+        return r2((self.farmer_payments.aggregate(s=Sum("amount"))["s"] or 0)
+                  + (self.farmer_advances.aggregate(s=Sum("amount"))["s"] or 0))
+
+    @property
+    def received(self):
+        return r2((self.buyer_receipts.aggregate(s=Sum("amount"))["s"] or 0)
+                  + (self.buyer_advances.aggregate(s=Sum("amount"))["s"] or 0))
 
 
 class Broker(models.Model):
@@ -434,7 +478,8 @@ class CMRDelivery(Stamped):
 # Paddy inward (weighbridge / kata slip)
 # ---------------------------------------------------------------------------
 class PaddyPurchase(Stamped):
-    SOURCE = [("PRIVATE", "Bought from farmer / trader"), ("CMR", "Govt CMR paddy (not bought)")]
+    SOURCE = [("PRIVATE", "Bought from farmer"), ("TRADER", "Bought from trader"), ("CMR", "Govt CMR paddy (not bought)")]
+    BOUGHT = ("PRIVATE", "TRADER")  # paddy the mill pays for
     STATUS = [("WAIT", "Waiting for empty weight"), ("DUE", "Payment pending"), ("PART", "Part paid"), ("PAID", "Paid"),
               ("NA", "No payment (CMR)")]
 
@@ -455,11 +500,24 @@ class PaddyPurchase(Stamped):
     awaiting_tare = models.BooleanField("Empty weight after unloading", default=False,
                                         help_text="Tick when the truck is weighed loaded now and empty after unloading.")
     moisture_pct = models.DecimalField("Moisture %", max_digits=5, decimal_places=2, default=D0, validators=POS)
+    outturn_pct = models.DecimalField("Out-turn %", max_digits=5, decimal_places=2, null=True, blank=True,
+                                      validators=[MinValueValidator(0), MaxValueValidator(100)],
+                                      help_text="Rice expected from 100 kg of this paddy (sample test). Does not change the amount.")
     other_deduction_kg = models.DecimalField("Other deduction (kg)", max_digits=10, decimal_places=2, default=D0,
                                              validators=POS, help_text="Dust, chaff, immature grain, etc.")
     rate_per_qtl = models.DecimalField("Rate ₹/qtl", max_digits=10, decimal_places=2, default=D0, validators=POS)
     hamali_charged = models.DecimalField("Hamali cut from farmer ₹", max_digits=10, decimal_places=2, default=D0, validators=POS)
-    other_charges = models.DecimalField("Other cuts ₹ (advance, transport…)", max_digits=12, decimal_places=2, default=D0, validators=POS)
+    cash_cut_pct = models.DecimalField("Cash cutting %", max_digits=5, decimal_places=2, default=D0,
+                                       validators=[MinValueValidator(0), MaxValueValidator(100)],
+                                       help_text="1 means ₹1 is cut from every ₹100 of the paddy value.")
+    lorry_rent = models.DecimalField("Lorry rent ₹", max_digits=10, decimal_places=2, default=D0, validators=POS,
+                                     help_text="Only if the mill pays the lorry.")
+    lorry_from_farmer = models.BooleanField("Cut lorry rent from farmer", default=True,
+                                            help_text="Untick if the mill bears the rent.")
+    other_charges = models.DecimalField("Other cuts ₹", max_digits=12, decimal_places=2, default=D0, validators=POS,
+                                        help_text="Do not enter advances here. They are cut automatically.")
+    advance_cut = models.DecimalField("Advance to cut ₹", max_digits=14, decimal_places=2, null=True, blank=True, validators=POS,
+                                      help_text="Filled in by itself. Change it to cut less now, or type 0 to cut nothing.")
     buffer_days = models.PositiveIntegerField("Pay after (days)", null=True, blank=True)
     due_date = models.DateField("Payment due date", null=True, blank=True)
     quality_notes = models.CharField(max_length=200, blank=True)
@@ -470,6 +528,7 @@ class PaddyPurchase(Stamped):
     moisture_deduction_kg = models.DecimalField(max_digits=10, decimal_places=2, default=D0, editable=False)
     final_weight_kg = models.DecimalField(max_digits=12, decimal_places=2, default=D0, editable=False)
     gross_amount = models.DecimalField(max_digits=14, decimal_places=2, default=D0, editable=False)
+    cash_cut_amount = models.DecimalField("Cash cutting ₹", max_digits=12, decimal_places=2, default=D0, editable=False)
     commission = models.DecimalField(max_digits=12, decimal_places=2, default=D0, editable=False)
     net_payable = models.DecimalField(max_digits=14, decimal_places=2, default=D0, editable=False)
     status = models.CharField(max_length=4, choices=STATUS, default="DUE", editable=False)
@@ -493,7 +552,7 @@ class PaddyPurchase(Stamped):
         c = company or CompanyProfile.get()
         if self.awaiting_tare:  # nothing is counted until the empty weight is entered
             self.net_weight_kg = self.bag_deduction_kg = self.moisture_deduction_kg = self.final_weight_kg = D0
-            self.gross_amount = self.commission = self.net_payable = D0
+            self.gross_amount = self.cash_cut_amount = self.commission = self.net_payable = D0
             self.due_date = None
             return
         self.net_weight_kg = r2(max(Decimal(self.gross_kg or 0) - Decimal(self.tare_kg or 0), D0))
@@ -503,16 +562,49 @@ class PaddyPurchase(Stamped):
         self.moisture_deduction_kg = r2(after_bags * excess / 100)
         self.final_weight_kg = r2(max(after_bags - self.moisture_deduction_kg - Decimal(self.other_deduction_kg or 0), D0))
         if self.source == "CMR":
-            self.rate_per_qtl = self.hamali_charged = self.other_charges = D0
-            self.gross_amount = self.commission = self.net_payable = D0
+            self.rate_per_qtl = self.hamali_charged = self.other_charges = self.cash_cut_pct = self.lorry_rent = D0
+            self.gross_amount = self.cash_cut_amount = self.commission = self.net_payable = D0
             self.due_date = None
             return
         self.gross_amount = r2(self.final_weight_kg / 100 * Decimal(self.rate_per_qtl or 0))
         self.commission = r2(self.final_weight_kg / 100 * self.broker.commission_per_qtl) if self.broker_id else D0
-        self.net_payable = r2(self.gross_amount - Decimal(self.hamali_charged or 0) - Decimal(self.other_charges or 0))
+        self.cash_cut_amount = r2(self.gross_amount * Decimal(self.cash_cut_pct or 0) / 100)
+        self.net_payable = r2(self.gross_amount - self.cash_cut_amount - Decimal(self.hamali_charged or 0)
+                              - self.lorry_cut - Decimal(self.other_charges or 0))
         if self.buffer_days is None:
             self.buffer_days = c.buffer_days
         self.due_date = self.date + timedelta(days=int(self.buffer_days))
+
+    @property
+    def bought(self):
+        return self.source in self.BOUGHT
+
+    @property
+    def party(self):
+        """What to call the seller on screens and slips."""
+        return "Trader" if self.source == "TRADER" else "Farmer"
+
+    @property
+    def lorry_cut(self):
+        """The part of the lorry rent taken from the farmer."""
+        return r2(self.lorry_rent) if self.lorry_from_farmer else D0
+
+    @property
+    def total_cuts(self):
+        return r2(self.gross_amount - self.net_payable)
+
+    @property
+    def expected_rice_qtl(self):
+        return r3(self.final_qtl * self.outturn_pct / 100) if self.outturn_pct else None
+
+    @property
+    def advance_used(self):
+        return r2(self.payments.filter(mode=ADV).aggregate(s=Sum("amount"))["s"] or 0) if self.pk else D0
+
+    @property
+    def real_paid(self):
+        """Paid on this slip itself, without the advance."""
+        return r2(self.paid_amount - self.advance_used)
 
     @property
     def paid_amount(self):
@@ -545,23 +637,158 @@ class PaddyPurchase(Stamped):
             last = PaddyPurchase.objects.aggregate(m=Max("id"))["m"] or 0
             self.number = f"PI-{last + 1:05d}"
         self.calculate()
-        self.refresh_status(save=False)
-        super().save(*args, **kwargs)
+        with transaction.atomic():
+            old = PaddyPurchase.objects.filter(pk=self.pk).values_list("farmer_id", "net_payable", "advance_cut").first() if self.pk else None
+            if old and old != (self.farmer_id, self.net_payable, self.advance_cut):  # give the advance back, then adjust it again below
+                self.payments.filter(mode=ADV).delete()
+            self.refresh_status(save=False)
+            super().save(*args, **kwargs)
+            for farmer_id in {self.farmer_id, old[0] if old else None} - {None}:
+                settle_farmer(farmer_id)
+            self.refresh_from_db(fields=["status"])
+
+    def delete(self, *args, **kwargs):
+        with transaction.atomic():
+            self.payments.filter(mode=ADV).delete()  # the advance goes back to the farmer's account
+            result = super().delete(*args, **kwargs)
+            if self.farmer_id:
+                settle_farmer(self.farmer_id)
+        return result
 
     @property
     def is_overdue(self):
         return self.status in ("DUE", "PART") and self.due_date and self.due_date < timezone.localdate()
 
 
-class FarmerPayment(Stamped):
-    MODE = [("NEFT", "NEFT / RTGS / IMPS"), ("UPI", "UPI"), ("CHEQUE", "Cheque"), ("CASH", "Cash")]
-    purchase = models.ForeignKey(PaddyPurchase, on_delete=models.PROTECT, related_name="payments",
-                                 limit_choices_to={"source": "PRIVATE"})
+# ---------------------------------------------------------------------------
+# Advances. The rule everywhere: an advance is adjusted against that person's pending slips (or invoices),
+# oldest due first (or only as much as staff typed in "Advance to cut"), as a payment line of mode ADV. So every balance, reminder and report is right by itself.
+# ADV lines are not new money: cash and bank totals count the advance itself, never its adjustments.
+# ---------------------------------------------------------------------------
+ADV = "ADV"
+PAY_MODE = [("NEFT", "NEFT / RTGS / IMPS"), ("UPI", "UPI"), ("CHEQUE", "Cheque"), ("CASH", "Cash")]
+LINE_MODE = PAY_MODE + [(ADV, "Advance adjusted")]
+
+
+def _settle(advances, bills, line_model, bill_field):
+    """Adjust what is left of each advance against bills that still have a balance."""
+    bills = [b for b in bills if b.balance > 0]
+    for a in advances:
+        left = a.left
+        for b in bills:
+            if left <= 0:
+                break
+            part = min(left, b.balance)
+            if b.advance_cut is not None:  # staff chose how much to cut here
+                part = min(part, b.advance_cut - b.advance_used)
+            if part > 0:
+                line_model.objects.create(**{bill_field: b}, advance=a, mode=ADV, amount=part, date=max(a.date, b.date),
+                                          created_by=a.created_by)
+                left -= part
+
+
+def settle_farmer(farmer_id):
+    advances = [a for a in FarmerAdvance.objects.filter(farmer_id=farmer_id).order_by("date", "id") if a.left > 0]
+    if advances:
+        _settle(advances, PaddyPurchase.objects.filter(farmer_id=farmer_id, source__in=PaddyPurchase.BOUGHT, status__in=["DUE", "PART"])
+                .order_by("due_date", "id"), FarmerPayment, "purchase")
+
+
+def settle_buyer(buyer_id):
+    advances = [a for a in BuyerAdvance.objects.filter(buyer_id=buyer_id).order_by("date", "id") if a.left > 0]
+    if advances:
+        _settle(advances, Sale.objects.filter(buyer_id=buyer_id).exclude(status="PAID").order_by("due_date", "id"),
+                BuyerReceipt, "sale")
+
+
+class Advance(Stamped):
+    """Money given or taken before there is a slip or invoice for it."""
     date = models.DateField(default=timezone.localdate)
     amount = models.DecimalField(max_digits=14, decimal_places=2, validators=[MinValueValidator(Decimal("0.01"))])
-    mode = models.CharField(max_length=6, choices=MODE, default="NEFT")
+    mode = models.CharField(max_length=6, choices=PAY_MODE, default="CASH")
     reference = models.CharField("UTR / cheque no.", max_length=60, blank=True)
-    paid_from = models.CharField("Paid from account", max_length=60, blank=True)
+    notes = models.CharField(max_length=200, blank=True)
+    PARTY = ""
+
+    class Meta:
+        abstract = True
+        ordering = ["-date", "-id"]
+
+    def __str__(self):
+        return f"₹{self.amount} advance · {getattr(self, self.PARTY)}"
+
+    @property
+    def used(self):
+        return r2(self.adjustments.aggregate(s=Sum("amount"))["s"] or 0) if self.pk else D0
+
+    @property
+    def left(self):
+        return r2(self.amount - self.used)
+
+    def _settle(self, party_id):
+        (settle_farmer if self.PARTY == "farmer" else settle_buyer)(party_id)
+
+    def save(self, *args, **kwargs):
+        key = f"{self.PARTY}_id"
+        with transaction.atomic():
+            old = type(self).objects.filter(pk=self.pk).values_list(key, "amount").first() if self.pk else None
+            if old and old != (getattr(self, key), self.amount):
+                self.adjustments.all().delete()
+            super().save(*args, **kwargs)
+            for party in {getattr(self, key), old[0] if old else None} - {None}:
+                self._settle(party)
+
+    def delete(self, *args, **kwargs):
+        party = getattr(self, f"{self.PARTY}_id")
+        with transaction.atomic():
+            result = super().delete(*args, **kwargs)  # its adjustments go too, and those slips become pending again
+            self._settle(party)
+        return result
+
+
+class FarmerAdvance(Advance):
+    PARTY = "farmer"
+    farmer = models.ForeignKey(Farmer, on_delete=models.PROTECT, related_name="advances")
+    from_account = models.ForeignKey(MillAccount, null=True, blank=True, on_delete=models.PROTECT,
+                                     related_name="farmer_advances", verbose_name="Paid from account")
+    paid_to = models.CharField("Paid to account", max_length=160, blank=True)
+
+    class Meta(Advance.Meta):
+        verbose_name = "Advance to farmer"
+        verbose_name_plural = "Advances to farmers"
+
+
+class BuyerAdvance(Advance):
+    PARTY = "buyer"
+    buyer = models.ForeignKey(Buyer, on_delete=models.PROTECT, related_name="advances")
+    to_account = models.ForeignKey(MillAccount, null=True, blank=True, on_delete=models.PROTECT,
+                                   related_name="buyer_advances", verbose_name="Received in account")
+
+    class Meta(Advance.Meta):
+        verbose_name = "Advance from buyer"
+        verbose_name_plural = "Advances from buyers"
+
+
+def _clean_line(line):
+    if (line.mode == ADV) != bool(line.advance_id):
+        raise ValidationError("Advances are adjusted automatically. Add the advance under Advances instead.")
+
+
+class FarmerPayment(Stamped):
+    MODE = PAY_MODE
+    purchase = models.ForeignKey(PaddyPurchase, on_delete=models.PROTECT, related_name="payments",
+                                 limit_choices_to={"source__in": PaddyPurchase.BOUGHT})
+    date = models.DateField(default=timezone.localdate)
+    amount = models.DecimalField(max_digits=14, decimal_places=2, validators=[MinValueValidator(Decimal("0.01"))])
+    mode = models.CharField(max_length=6, choices=LINE_MODE, default="NEFT")
+    reference = models.CharField("UTR / cheque no.", max_length=60, blank=True)
+    from_account = models.ForeignKey(MillAccount, null=True, blank=True, on_delete=models.PROTECT,
+                                     related_name="farmer_payments", verbose_name="Paid from account")
+    paid_from = models.CharField("Paid from (old note)", max_length=60, blank=True, editable=False)
+    # Written down at the time of payment, so changing the farmer's bank details later never rewrites history.
+    paid_to = models.CharField("Paid to account", max_length=160, blank=True)
+    advance = models.ForeignKey(FarmerAdvance, null=True, blank=True, editable=False, on_delete=models.CASCADE,
+                                related_name="adjustments")
     notes = models.CharField(max_length=200, blank=True)
 
     class Meta:
@@ -570,14 +797,29 @@ class FarmerPayment(Stamped):
     def __str__(self):
         return f"₹{self.amount} to {self.purchase.farmer} on {self.date:%d-%m-%Y}"
 
-    def save(self, *args, **kwargs):
-        super().save(*args, **kwargs)
-        self.purchase.refresh_status()
+    def clean(self):
+        _clean_line(self)
 
-    def delete(self, *args, **kwargs):
-        p = self.purchase
-        super().delete(*args, **kwargs)
+    @property
+    def paid_from_text(self):
+        return str(self.from_account) if self.from_account_id else self.paid_from
+
+    def save(self, *args, **kwargs):
+        with transaction.atomic():
+            super().save(*args, **kwargs)
+            self.purchase.refresh_status()
+            if self.mode != ADV and self.purchase.farmer_id:
+                settle_farmer(self.purchase.farmer_id)
+
+
+@receiver(post_delete, sender=FarmerPayment)
+def _farmer_payment_deleted(instance, **kwargs):
+    """Runs for every kind of delete, including from the Database screen."""
+    p = PaddyPurchase.objects.filter(pk=instance.purchase_id).first()
+    if p:
         p.refresh_status()
+        if instance.mode != ADV and p.farmer_id:
+            settle_farmer(p.farmer_id)
 
 
 # ---------------------------------------------------------------------------
@@ -697,6 +939,8 @@ class Sale(Stamped):
     currency = models.CharField(max_length=3, default="INR")
     fx_rate = models.DecimalField("Exchange rate (₹ per unit)", max_digits=10, decimal_places=4, default=Decimal("1"))
 
+    advance_cut = models.DecimalField("Advance to cut ₹", max_digits=14, decimal_places=2, null=True, blank=True, validators=POS,
+                                      help_text="Filled in by itself. Change it to cut less now, or type 0 to cut nothing.")
     due_date = models.DateField(null=True, blank=True, editable=False)
     taxable_total = models.DecimalField(max_digits=14, decimal_places=2, default=D0, editable=False)
     tax_total = models.DecimalField(max_digits=14, decimal_places=2, default=D0, editable=False)
@@ -735,12 +979,37 @@ class Sale(Stamped):
 
     def recalc(self):
         agg = self.items.aggregate(t=Sum("amount"), x=Sum("tax_amount"))
-        self.taxable_total = r2(agg["t"])
-        self.tax_total = r2(agg["x"])
-        self.grand_total = r2(self.taxable_total + self.tax_total)
-        Sale.objects.filter(pk=self.pk).update(
-            taxable_total=self.taxable_total, tax_total=self.tax_total, grand_total=self.grand_total)
-        self.refresh_status()
+        with transaction.atomic():
+            old_total = Sale.objects.values_list("grand_total", flat=True).get(pk=self.pk)
+            self.taxable_total = r2(agg["t"])
+            self.tax_total = r2(agg["x"])
+            self.grand_total = r2(self.taxable_total + self.tax_total)
+            lines = self.receipts.filter(mode=ADV)
+            buyers = set(lines.values_list("advance__buyer_id", flat=True))
+            over = self.advance_cut is not None and self.advance_used > self.advance_cut
+            if old_total != self.grand_total or buyers - {self.buyer_id} or over:  # give the advance back, then adjust again
+                lines.delete()
+            Sale.objects.filter(pk=self.pk).update(
+                taxable_total=self.taxable_total, tax_total=self.tax_total, grand_total=self.grand_total)
+            self.refresh_status()
+            for buyer_id in buyers | {self.buyer_id}:
+                settle_buyer(buyer_id)
+            self.refresh_from_db(fields=["status"])
+
+    def delete(self, *args, **kwargs):
+        with transaction.atomic():
+            self.receipts.filter(mode=ADV).delete()
+            result = super().delete(*args, **kwargs)
+            settle_buyer(self.buyer_id)
+        return result
+
+    @property
+    def advance_used(self):
+        return r2(self.receipts.filter(mode=ADV).aggregate(s=Sum("amount"))["s"] or 0) if self.pk else D0
+
+    @property
+    def real_received(self):
+        return r2(self.received - self.advance_used)
 
     @property
     def received(self):
@@ -798,25 +1067,39 @@ class BuyerReceipt(Stamped):
     sale = models.ForeignKey(Sale, on_delete=models.PROTECT, related_name="receipts")
     date = models.DateField(default=timezone.localdate)
     amount = models.DecimalField(max_digits=14, decimal_places=2, validators=[MinValueValidator(Decimal("0.01"))])
-    mode = models.CharField(max_length=6, choices=MODE, default="NEFT")
+    mode = models.CharField(max_length=6, choices=LINE_MODE, default="NEFT")
     reference = models.CharField("UTR / cheque no.", max_length=60, blank=True)
+    to_account = models.ForeignKey(MillAccount, null=True, blank=True, on_delete=models.PROTECT,
+                                   related_name="buyer_receipts", verbose_name="Received in account")
+    advance = models.ForeignKey(BuyerAdvance, null=True, blank=True, editable=False, on_delete=models.CASCADE,
+                                related_name="adjustments")
     notes = models.CharField(max_length=200, blank=True)
 
     class Meta:
         ordering = ["-date", "-id"]
         verbose_name = "Payment received"
 
-    def save(self, *args, **kwargs):
-        super().save(*args, **kwargs)
-        self.sale.refresh_status()
+    def clean(self):
+        _clean_line(self)
 
-    def delete(self, *args, **kwargs):
-        s = self.sale
-        super().delete(*args, **kwargs)
-        s.refresh_status()
+    def save(self, *args, **kwargs):
+        with transaction.atomic():
+            super().save(*args, **kwargs)
+            self.sale.refresh_status()
+            if self.mode != ADV:
+                settle_buyer(self.sale.buyer_id)
 
     def __str__(self):
         return f"₹{self.amount} from {self.sale.buyer}"
+
+
+@receiver(post_delete, sender=BuyerReceipt)
+def _buyer_receipt_deleted(instance, **kwargs):
+    sale = Sale.objects.filter(pk=instance.sale_id).first()
+    if sale:
+        sale.refresh_status()
+        if instance.mode != ADV:
+            settle_buyer(sale.buyer_id)
 
 
 # ---------------------------------------------------------------------------

@@ -11,6 +11,7 @@ from datetime import datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from urllib.parse import urlencode
 
+from django.conf import settings
 from django.db import connection, transaction
 from django.db.models import Q
 from django.utils import timezone
@@ -18,20 +19,37 @@ from django.utils import timezone
 from .models import CompanyProfile, DailyRate, MarketPrice, PaddyVariety
 
 URL = "https://api.data.gov.in/resource/9ef84268-d588-465a-a308-a864a43d0070"
+# The same prices, kept day by day. Small markets such as Wanaparthy often appear here before (or instead of) the daily list.
+HISTORY_URL = "https://api.data.gov.in/resource/35985678-0d79-46b4-9ed6-6f13308a1d24"
 STATE = "Telangana"
 NEARBY = ("mahbubnagar", "mahabubnagar", "nagarkurnool", "gadwal", "narayanpet")
 CHECK_EVERY = timedelta(minutes=30)
 FRESH_DAYS = 3        # an older market price is shown, but never used to set the mill's rate
-BIG_JUMP = Decimal("0.25")  # a change above 25% is probably a typing mistake at the market: leave it to a person
+BIG_JUMP = Decimal("0.5")  # Wanaparthy really moves 20% in a day; a change above 50% is probably a typing mistake at the market: leave it to a person
 
 
 class MarketError(Exception):
     """Message is shown to staff, so it never contains the key or the address."""
 
 
+def key_for(company):
+    """The key typed in Settings, or the built-in one."""
+    return company.market_api_key.strip() or settings.MARKET_KEY
+
+
 def _download(key):
-    query = urlencode({"api-key": key, "format": "json", "limit": 1000, "filters[state.keyword]": STATE})
-    req = urllib.request.Request(f"{URL}?{query}", headers={"User-Agent": "MillDesk", "Accept": "application/json"})
+    return _get(URL, key, {"limit": 1000, "filters[state.keyword]": STATE})
+
+
+def _download_history(key, district):
+    """The newest lines for the mill's own district (all crops; about three weeks of paddy)."""
+    return _get(HISTORY_URL, key, {"limit": 40, "filters[State]": STATE, "filters[District]": district,
+                                   "sort[Arrival_Date]": "desc"})
+
+
+def _get(url, key, params):
+    query = urlencode({"api-key": key, "format": "json", **params})
+    req = urllib.request.Request(f"{url}?{query}", headers={"User-Agent": "MillDesk", "Accept": "application/json"})
     try:
         with urllib.request.urlopen(req, timeout=20) as r:
             return json.loads(r.read(5_000_000))
@@ -71,14 +89,20 @@ def _rows(data):
 def refresh():
     """Download, save, and update today's automatic rates. Returns the number of paddy prices received."""
     c = CompanyProfile.get()
-    if not c.market_api_key:
+    key = key_for(c)
+    if not key:
         raise MarketError("Add the free market price key in Settings first.")
     CompanyProfile.objects.filter(pk=c.pk).update(market_checked_at=timezone.now())
     try:
-        rows = list(_rows(_download(c.market_api_key.strip())))
+        rows = list(_rows(_download(key)))
     except MarketError as e:
         CompanyProfile.objects.filter(pk=c.pk).update(market_error=str(e))
         raise
+    if c.market_place.strip():
+        try:
+            rows = list(_rows(_download_history(key, c.market_place.strip()))) + rows
+        except MarketError:
+            pass  # today's list arrived; the history is tried again next time
     with transaction.atomic():
         for which, values in rows:
             MarketPrice.objects.update_or_create(**which, defaults=values)
@@ -90,7 +114,7 @@ def refresh():
 def refresh_if_due():
     """Called when a dashboard is open: checks the market in the background, at most every 30 minutes."""
     c, now = CompanyProfile.get(), timezone.now()
-    if not c.market_api_key:
+    if not key_for(c):
         return
     due = Q(market_checked_at__isnull=True) | Q(market_checked_at__lt=now - CHECK_EVERY)
     # Only the request that wins this update starts a download, however many phones are open.

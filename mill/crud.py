@@ -5,7 +5,7 @@ from datetime import date
 from django.contrib import messages
 from django.core.exceptions import ValidationError
 from django.core.paginator import Paginator
-from django.db.models import ProtectedError, Q
+from django.db.models import ProtectedError, Q, Sum
 from django.http import HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import path, reverse
@@ -63,12 +63,13 @@ def resolve(obj, accessor):
 class Crud:
     def __init__(self, model, form, slug, title, columns, *, search=(), filters=(), order=None, icon="file",
                  select=(), detail=None, subtitle="", new_label=None, can_add=True, manager_add=False,
-                 total=None, date_field=None):
+                 total=None, date_field=None, exclude=None, tabs=(), csv_extra=()):
         self.model, self.form, self.slug, self.title = model, form, slug, title
         self.columns, self.search, self.filters = columns, search, filters
         self.order, self.icon, self.select, self.detail = order, icon, select, detail
         self.subtitle = subtitle
         self.new_label = new_label or f"New {model._meta.verbose_name}"
+        self.exclude, self.tabs, self.csv_extra = exclude or {}, tabs, csv_extra
         self.can_add, self.manager_add, self.total, self.date_field = can_add, manager_add, total, date_field
 
     # -- helpers ------------------------------------------------------------
@@ -77,12 +78,17 @@ class Crud:
             return reverse(self.detail, args=[obj.pk])
         return reverse(f"{self.slug}_edit", args=[obj.pk])
 
+    def records(self):
+        return self.model.objects.exclude(**self.exclude) if self.exclude else self.model.objects.all()
+
     def queryset(self, request):
-        qs = self.model.objects.all()
+        qs = self.records()
         if self.select:
             qs = qs.select_related(*self.select)
         if self.model.__name__ == "MillingBatch":
             qs = qs.prefetch_related("outputs__product")
+        if self.model.__name__ == "PaddyPurchase":
+            qs = qs.annotate(_paid=Sum("payments__amount")).order_by(*self.model._meta.ordering)  # paid and balance for the whole page in one query
         if self.order:
             qs = qs.order_by(*self.order)
         q = request.GET.get("q", "").strip()
@@ -111,7 +117,7 @@ class Crud:
         for field in self.filters:
             f = self.model._meta.get_field(field)
             if f.choices:
-                choices = list(f.choices)
+                choices = [c for c in f.choices if c[0] != self.exclude.get(field)]
             elif f.get_internal_type() == "BooleanField":
                 choices = [("True", "Yes"), ("False", "No")]
             elif f.is_relation:
@@ -148,7 +154,7 @@ class Crud:
         resp.write("﻿")  # so Excel opens Telugu/₹ correctly
         w = csv.writer(resp)
         fields = [f for f in self.model._meta.fields]
-        w.writerow([f.verbose_name for f in fields])
+        w.writerow([f.verbose_name for f in fields] + [label for label, _ in self.csv_extra])
         for o in qs:
             row = []
             for f in fields:
@@ -156,11 +162,12 @@ class Crud:
                 if f.choices:
                     v = getattr(o, f"get_{f.name}_display")()
                 row.append(csv_text(v))
+            row += [csv_text(resolve(o, accessor)) for _, accessor in self.csv_extra]
             w.writerow(row)
         return resp
 
     def form_view(self, request, pk=None):
-        obj = get_object_or_404(self.model, pk=pk) if pk else None
+        obj = get_object_or_404(self.records(), pk=pk) if pk else None
         form = self.form(request.POST or None, request.FILES or None, instance=obj)
         if request.method == "POST" and form.is_valid():
             o = form.save(commit=False)
@@ -180,7 +187,7 @@ class Crud:
         })
 
     def delete_view(self, request, pk):
-        obj = get_object_or_404(self.model, pk=pk)
+        obj = get_object_or_404(self.records(), pk=pk)
         if request.method == "POST":
             try:
                 obj.delete()

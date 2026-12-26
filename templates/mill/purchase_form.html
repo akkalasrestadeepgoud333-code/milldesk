@@ -5,7 +5,7 @@
 <div class="page-head">
   <div><a class="crumb" href="{% if obj %}{{ obj.get_absolute_url }}{% else %}{% url 'purchases_list' %}{% endif %}">{% icon 'chevron-left' 16 %} {% if obj %}{{ obj.number }}{% else %}Paddy inward{% endif %}</a>
     <h1>{% if obj %}Edit slip {{ obj.number }}{% else %}New paddy inward{% endif %}</h1>
-    <p>Enter the weighbridge readings — deductions and the farmer's amount are worked out for you.</p></div>
+    <p>Enter the weighbridge readings — deductions and the amount to pay are worked out for you.</p></div>
 </div>
 <form method="post" novalidate id="pform">{% csrf_token %}
 <div class="two-col">
@@ -14,18 +14,22 @@
     <div class="fieldset"><h3>Paddy from</h3>
       <div class="form-grid">{% include "mill/_fields.html" with fields=form|pick:"date,source,farmer,cmr_allotment,variety,broker" %}</div>
       <div class="new-box" id="new-farmer" {% if not form.show_new_farmer %}hidden{% endif %}>
-        <h4>New farmer</h4>
+        <h4>New <span data-who>farmer</span></h4>
         <div class="form-grid">{% include "mill/_fields.html" with fields=form|pick:"new_farmer_phone,new_farmer_village,new_farmer_father" %}{% if form.ask_shared %}{% include "mill/_fields.html" with fields=form|pick:"new_farmer_shared" %}{% endif %}</div>
-        <p class="small muted" style="margin-top:var(--space-2)">Bank details can be added later from the farmer's page. You'll get a reminder before the payment date.</p>
+        <p class="small muted" style="margin-top:var(--space-2)">Bank details can be added later from the <span data-who>farmer</span>'s page. You'll get a reminder before the payment date.</p>
       </div>
     </div>
     <div class="fieldset"><h3>Weighbridge &amp; quality</h3>
-      <div class="form-grid">{% include "mill/_fields.html" with fields=form|pick:"vehicle_no,weighbridge_slip,bags,gross_kg,tare_kg,awaiting_tare,moisture_pct,other_deduction_kg,quality_notes" %}</div>
+      <div class="form-grid">{% include "mill/_fields.html" with fields=form|pick:"vehicle_no,weighbridge_slip,bags,gross_kg,tare_kg,awaiting_tare,moisture_pct,outturn_pct,other_deduction_kg,quality_notes" %}</div>
     </div>
     <div class="fieldset" id="price-set"><h3>Price &amp; payment</h3>
-      <div class="form-grid">{% include "mill/_fields.html" with fields=form|pick:"rate_per_qtl,hamali_charged,other_charges,buffer_days" %}</div>
+      <div class="form-grid">{% include "mill/_fields.html" with fields=form|pick:"rate_per_qtl,cash_cut_pct,hamali_charged,lorry_rent,lorry_from_farmer,other_charges,advance_cut,buffer_days" %}</div>
       {% if not obj and has_gang %}<label class="field check" style="padding-top:var(--space-4)"><input type="checkbox" name="add_hamali" value="1" checked> Add unloading hamali for these bags to the labour book</label>{% endif %}
     </div>
+    {% if pay_form %}<div class="fieldset" id="pay-set"><h3>Paid now (if any)</h3>
+      {% if pay_form.non_field_errors %}<div class="form-errors">{{ pay_form.non_field_errors|join:" " }}</div>{% endif %}
+      <div class="form-grid">{% include "mill/_fields.html" with fields=pay_form %}</div>
+    </div>{% endif %}
   </div>
 
   <aside class="calc" aria-live="polite">
@@ -39,8 +43,14 @@
     </dl>
     <dl id="c-money" style="margin-top:var(--space-4)">
       <dt>Value at ₹<span id="c-rate">0</span>/qtl</dt><dd>₹<span id="c-gross">0</span></dd>
-      <dt>Hamali &amp; other cuts</dt><dd class="minus">− ₹<span id="c-cuts">0</span></dd>
-      <dt class="total">Pay farmer</dt><dd class="total">₹<span id="c-pay">0</span></dd>
+      <dt>Cash cutting (<span id="c-cashpct">0</span>%)</dt><dd class="minus">− ₹<span id="c-cash">0</span></dd>
+      <dt>Hamali</dt><dd class="minus">− ₹<span id="c-hamali">0</span></dd>
+      <dt>Lorry rent</dt><dd class="minus">− ₹<span id="c-lorry">0</span></dd>
+      <dt>Other cuts</dt><dd class="minus">− ₹<span id="c-cuts">0</span></dd>
+      <dt class="total"><span data-who="cap">Farmer</span>'s amount</dt><dd class="total">₹<span id="c-pay">0</span></dd>
+      <dt>Advance cut<span id="c-has"></span></dt><dd class="minus">− ₹<span id="c-adv">0</span></dd>
+      {% if pay_form %}<dt>Paid now</dt><dd class="minus">− ₹<span id="c-now">0</span></dd>{% elif obj.paid_amount %}<dt>Paid</dt><dd class="minus">− ₹<span id="c-now">0</span></dd>{% endif %}
+      <dt class="total">Balance to pay</dt><dd class="total">₹<span id="c-bal">0</span></dd>
       <dt>Payment due</dt><dd id="c-due">—</dd>
     </dl>
     <p class="small" id="c-wait" hidden style="margin-top:var(--space-3);color:var(--orange-text);font-weight:600">Waiting for the empty weight. Save now, and after unloading open the slip and enter the empty weight. Amounts are worked out then.</p>
@@ -58,6 +68,8 @@
 <script>
 (() => {
   const rates = JSON.parse(document.getElementById('rates').textContent);
+  let ADV = {{ advance|stringformat:"s" }}; const PAID = {% if obj and not pay_form %}{{ obj.real_paid|stringformat:"s" }}{% else %}0{% endif %};
+  const HAMALI = {% if company.hamali_from_farmer and not obj %}{{ company.hamali_per_bag|stringformat:"s" }}{% else %}0{% endif %};
   const BAG = {{ company.bag_weight_kg|stringformat:"s" }}, STD = {{ company.moisture_standard|stringformat:"s" }};
   const $ = id => document.getElementById(id), val = n => parseFloat((document.getElementsByName(n)[0] || {}).value) || 0;
   const f = (n, d = 2) => n.toLocaleString('en-IN', {minimumFractionDigits: d, maximumFractionDigits: d});
@@ -66,10 +78,31 @@
     const cmr = src.value === 'CMR';
     ['farmer', 'broker'].forEach(n => $('f-' + n).hidden = cmr);
     $('f-cmr_allotment').hidden = !cmr;
-    $('price-set').hidden = cmr; $('c-money').hidden = cmr; $('c-cmr').hidden = !cmr;
+    const who = src.value === 'TRADER' ? 'trader' : 'farmer', cap = who[0].toUpperCase() + who.slice(1);
+    document.querySelectorAll('[data-who]').forEach(x => { x.textContent = x.dataset.who ? cap : who; });
+    document.querySelector('#f-farmer label').textContent = cap;
+    $('f-new_farmer_father').hidden = who === 'trader';
+    document.querySelector('#f-farmer .lookup').dispatchEvent(new CustomEvent('lookup:label', {detail: 'Add as new ' + who}));
+    $('price-set').hidden = cmr; if ($('pay-set')) $('pay-set').hidden = cmr; $('c-money').hidden = cmr; $('c-cmr').hidden = !cmr;
   }
   const waitBox = document.getElementsByName('awaiting_tare')[0], tare = document.getElementsByName('tare_kg')[0];
+  const ham = document.getElementsByName('hamali_charged')[0]; let hamAuto = !parseFloat(ham.value);
+  ham.addEventListener('input', () => { hamAuto = false; });
+  // The advance fills itself in until staff type their own amount. Emptying the box makes it automatic again.
+  const advBox = document.getElementsByName('advance_cut')[0]; let advAuto = advBox.value === '';
+  advBox.addEventListener('input', () => { advAuto = false; });
+  advBox.addEventListener('change', () => { if (advBox.value === '') { advAuto = true; calc(); } });
+  document.getElementById('pform').addEventListener('submit', () => { if (advAuto) advBox.value = ''; });
+  // Bank account and UTR boxes appear only when they are needed.
+  const payMode = document.getElementsByName('pay-mode')[0];
+  function payBoxes() {
+    if (!payMode) return;
+    const paying = val('pay-amount') > 0;
+    $('f-mode').hidden = !paying;
+    ['from_account', 'reference', 'paid_to'].forEach(n => $('f-' + n).hidden = !paying || payMode.value === 'CASH');
+  }
   function calc() {
+    payBoxes();
     const waiting = waitBox && waitBox.checked && !parseFloat(tare.value);
     $('c-wait').hidden = !waiting;
     document.querySelector('.calc dl').style.opacity = waiting ? .35 : 1;
@@ -77,11 +110,20 @@
     const bagkg = bags * BAG, after = Math.max(net - bagkg, 0);
     const moist = after * Math.max(val('moisture_pct') - STD, 0) / 100, other = val('other_deduction_kg');
     const fin = Math.max(after - moist - other, 0), rate = val('rate_per_qtl');
-    const gross = fin / 100 * rate, cuts = val('hamali_charged') + val('other_charges');
+    const r2 = n => Math.round((n + Number.EPSILON) * 100) / 100, gross = r2(r2(fin) / 100 * rate);
+    if (HAMALI && hamAuto) ham.value = bags ? (bags * HAMALI).toFixed(2) : '';
+    const cash = r2(gross * val('cash_cut_pct') / 100), lorry = document.getElementsByName('lorry_from_farmer')[0].checked ? val('lorry_rent') : 0;
+    const cuts = cash + val('hamali_charged') + lorry + val('other_charges'), pay = waiting ? 0 : r2(gross - cuts);
+    const most = Math.max(Math.min(ADV, r2(pay - PAID)), 0);
+    if (advAuto) advBox.value = most ? most.toFixed(2) : '';
+    $('f-advance_cut').hidden = !ADV && !advBox.value; $('c-has').textContent = ADV ? ` (has ₹${f(ADV, 0)})` : '';
+    const adv = Math.min(parseFloat(advBox.value) || 0, Math.max(pay, 0)), now = PAID + val('pay-amount');
     $('c-net').textContent = f(net); $('c-bags').textContent = bags; $('c-bagkg').textContent = f(bagkg);
     $('c-moist').textContent = f(moist); $('c-other').textContent = f(other); $('c-qtl').textContent = f(fin / 100, 3);
-    $('c-rate').textContent = f(rate, 0); $('c-gross').textContent = f(gross); $('c-cuts').textContent = f(cuts);
-    $('c-pay').textContent = f(gross - cuts);
+    $('c-rate').textContent = f(rate, 0); $('c-gross').textContent = f(gross); $('c-cuts').textContent = f(val('other_charges'));
+    $('c-cashpct').textContent = val('cash_cut_pct'); $('c-cash').textContent = f(cash); $('c-hamali').textContent = f(val('hamali_charged'));
+    $('c-lorry').textContent = f(lorry); $('c-pay').textContent = f(pay); $('c-adv').textContent = f(adv);
+    if ($('c-now')) $('c-now').textContent = f(now); $('c-bal').textContent = f(pay - adv - now);
     const d = document.getElementsByName('date')[0].value, days = val('buffer_days');
     if (d) { const due = new Date(d); due.setDate(due.getDate() + days);
       $('c-due').textContent = due.toLocaleDateString('en-IN', {day: 'numeric', month: 'short', year: 'numeric'}); }
@@ -100,12 +142,13 @@
   // Farmer search: a known farmer fills in the variety they usually bring; a new one opens the short form.
   const farmerBox = document.querySelector('#f-farmer .lookup'), newBox = $('new-farmer');
   farmerBox.addEventListener('lookup:select', e => {
-    newBox.hidden = true;
+    if (e.detail.kind === 'TRADER') { src.value = 'TRADER'; toggle(); }   // a known trader is never saved as a farmer by mistake
+    newBox.hidden = true; ADV = parseFloat(e.detail.advance) || 0; advAuto = true; calc();
     const v = document.getElementsByName('variety')[0];
     if (e.detail.variety && !v.value) { v.value = e.detail.variety; v.dispatchEvent(new Event('change')); }
   });
-  farmerBox.addEventListener('lookup:new', e => { newBox.hidden = false; if (e.detail.named) document.getElementsByName('new_farmer_phone')[0].focus(); });
-  farmerBox.addEventListener('lookup:clear', () => { newBox.hidden = true; });
+  farmerBox.addEventListener('lookup:new', e => { newBox.hidden = false; ADV = 0; advAuto = true; calc(); if (e.detail.named) document.getElementsByName('new_farmer_phone')[0].focus(); });
+  farmerBox.addEventListener('lookup:clear', () => { newBox.hidden = true; ADV = 0; advAuto = true; calc(); });
   document.getElementById('pform').addEventListener('input', calc);
   toggle(); calc();
 })();

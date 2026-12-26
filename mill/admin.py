@@ -104,7 +104,7 @@ class BuyerAdmin(Base):
 class PaymentInline(admin.TabularInline):
     model = m.FarmerPayment
     extra = 0
-    fields = ("date", "amount", "mode", "reference", "paid_from")
+    fields = ("date", "amount", "mode", "from_account", "reference", "paid_to")
 
 
 @admin.register(m.PaddyPurchase)
@@ -121,9 +121,31 @@ class PurchaseAdmin(Base):
 
 @admin.register(m.FarmerPayment)
 class FarmerPaymentAdmin(Base):
-    list_display = ("date", "purchase", "amount", "mode", "reference")
+    list_display = ("date", "purchase", "amount", "mode", "from_account", "paid_to", "reference")
     list_filter = ("mode", "date")
     search_fields = ("purchase__number", "purchase__farmer__name", "reference")
+    date_hierarchy = "date"
+
+
+@admin.register(m.MillAccount)
+class MillAccountAdmin(Base):
+    list_display = ("name", "holder", "bank_name", "account_no", "ifsc", "active")
+    search_fields = ("name", "holder", "account_no")
+
+
+@admin.register(m.FarmerAdvance)
+class FarmerAdvanceAdmin(Base):
+    list_display = ("date", "farmer", "amount", "used", "left", "mode", "from_account", "reference")
+    list_filter = ("mode", "date")
+    search_fields = ("farmer__name", "reference")
+    date_hierarchy = "date"
+
+
+@admin.register(m.BuyerAdvance)
+class BuyerAdvanceAdmin(Base):
+    list_display = ("date", "buyer", "amount", "used", "left", "mode", "to_account", "reference")
+    list_filter = ("mode", "date")
+    search_fields = ("buyer__name", "reference")
     date_hierarchy = "date"
 
 
@@ -172,7 +194,7 @@ class ItemInline(admin.TabularInline):
 class ReceiptInline(admin.TabularInline):
     model = m.BuyerReceipt
     extra = 0
-    fields = ("date", "amount", "mode", "reference")
+    fields = ("date", "amount", "mode", "to_account", "reference")
 
 
 @admin.register(m.Sale)

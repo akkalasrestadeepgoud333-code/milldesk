@@ -11,6 +11,7 @@
   </div>
 </div>
 
+{% if crud.tabs %}<p class="segmented" style="margin-bottom:var(--space-4)">{% for label, slug in crud.tabs %}<a href="{% url slug|add:'_list' %}" {% if slug == crud.slug %}aria-current="true"{% endif %}>{{ label }}</a>{% endfor %}</p>{% endif %}
 <div class="card card-flush">
   <form class="toolbar" method="get" role="search">
     <label class="search"><span class="visually-hidden">Search</span>{% icon 'search' 16 %}
@@ -31,12 +32,12 @@
   {% if rows %}
   <div class="table-wrap">
     <table class="data">
-      <thead><tr>{% for h, kind in headers %}<th class="{{ kind }}" scope="col">{{ h }}</th>{% endfor %}</tr></thead>
+      <thead><tr>{% for h, kind in headers %}<th class="{% if kind != 'badge' %}{{ kind }}{% endif %}" scope="col">{{ h }}</th>{% endfor %}</tr></thead>
       <tbody>
       {% for r in rows %}
         <tr class="link" data-href="{{ r.url }}">
           {% for c in r.cells %}{% with kind=r.kinds|slice:forloop.counter|last %}
-            <td class="{{ kind }}">{% if forloop.first %}<a class="row-link" href="{{ r.url }}">{{ c }}</a>{% else %}{{ c }}{% endif %}</td>
+            <td class="{% if kind != 'badge' %}{{ kind }}{% endif %}">{% if forloop.first %}<a class="row-link" href="{{ r.url }}">{{ c }}</a>{% else %}{{ c }}{% endif %}</td>
           {% endwith %}{% endfor %}
         </tr>
       {% endfor %}

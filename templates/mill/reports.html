@@ -35,7 +35,7 @@
     {% if by_variety %}<div class="table-wrap" style="margin-top:var(--space-2)"><table class="data">
       <thead><tr><th>Variety</th><th class="qtl">Paddy</th><th class="r">Rice</th><th class="r">Broken</th><th class="r">Bran</th><th class="r">Husk</th></tr></thead>
       <tbody>{% for name, r in by_variety.items %}<tr><td>{{ name }}<div class="small muted">{{ r.batches }} batch{{ r.batches|pluralize:"es" }}</div></td><td class="qtl">{{ r.paddy|qtl }}</td>
-        <td class="r">{{ r.rice_pct }}%</td><td class="r">{{ r.broken_pct }}%</td><td class="r">{{ r.bran_pct }}%</td><td class="r">{{ r.husk_pct }}%</td></tr>{% endfor %}</tbody>
+        <td class="r">{{ r.rice_pct }}%</td><td class="r">{{ r.broken_pct }}%{% for n, pc in r.types %}<div class="small muted">{{ n }} {{ pc }}%</div>{% endfor %}</td><td class="r">{{ r.bran_pct }}%</td><td class="r">{{ r.husk_pct }}%</td></tr>{% endfor %}</tbody>
     </table></div>{% else %}<div class="empty">No milling in this period.</div>{% endif %}
   </section>
 </div>

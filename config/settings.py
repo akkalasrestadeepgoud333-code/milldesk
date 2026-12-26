@@ -1,8 +1,15 @@
 """MillDesk settings. Runs on one PC at the mill; other devices on the LAN connect to it."""
 import os
+import sys
 from pathlib import Path
 
+try:
+    from .market_key import MARKET_KEY as _MARKET_KEY  # comes with the ZIP, never published on GitHub
+except ImportError:
+    _MARKET_KEY = ""
+
 BASE_DIR = Path(__file__).resolve().parent.parent
+VERSION = (BASE_DIR / "VERSION").read_text(encoding="utf-8").strip()
 
 # A secret is generated once on first start and kept in a local file (never commit it).
 _secret_file = BASE_DIR / ".secret_key"
@@ -60,6 +67,7 @@ WSGI_APPLICATION = "config.wsgi.application"
 
 # The demo must never message real people: see whatsapp_link().
 MILLDESK_DEMO = os.environ.get("MILLDESK_DB") == "demo"
+MARKET_KEY = "" if "test" in sys.argv else _MARKET_KEY  # tests never use the internet
 
 DATABASES = {
     "default": {
@@ -79,6 +87,9 @@ DATABASES = {
 AUTH_PASSWORD_VALIDATORS = [
     {"NAME": "django.contrib.auth.password_validation.MinimumLengthValidator", "OPTIONS": {"min_length": 6}},
 ]
+
+if sys.argv[1:2] == ["test"]:  # quick password hashing for automatic tests only; real logins keep the strong default
+    PASSWORD_HASHERS = ["django.contrib.auth.hashers.MD5PasswordHasher"]
 
 LANGUAGE_CODE = "en-in"
 TIME_ZONE = "Asia/Kolkata"

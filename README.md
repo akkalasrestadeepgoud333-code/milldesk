@@ -8,7 +8,7 @@ MillDesk covers paddy inward, farmer payments, milling, government CMR quality c
 
 1. Install **Python** (free) from python.org. On the first installer screen, tick **"Add python.exe to PATH"**.
 2. Copy the `milldesk` folder to the mill PC, for example `C:\MillDesk`.
-3. Double-click **`setup.bat`** and **write down the manager login it shows**.
+3. Double-click **`setup.bat`**. When it asks, **type a password of your own** (at least 6 characters) for the `manager` login, and write it down.
 4. Double-click **`start.bat`**. If Windows Firewall asks, click **Allow** for *Private networks*.
 5. Open `http://localhost:8000` on that PC. On other PCs or phones, open `http://<this PC's IPv4 address>:8000` (start.bat shows the address).
 
@@ -21,10 +21,8 @@ MillDesk covers paddy inward, farmer payments, milling, government CMR quality c
 
 The dashboards show today's rates with a light that blinks only when the price is really from today.
 
-**Connect the Wanaparthy market (free, once):**
-1. Register at https://data.gov.in and copy the API key from **My Account**.
-2. In MillDesk open **Settings → Market prices**, paste the key and save.
-3. Open **Today's rates** and press **Check Market Now**.
+**Wanaparthy market prices work by themselves:** the free government key comes with the ZIP (`config/market_key.py`, never published on GitHub).
+To use another key, enter it in **Settings → Market prices**.
 
 MillDesk then checks the government's Agmarknet list every 30 minutes while a dashboard is open, and paddy rates follow it.
 - **Your own rate:** type it in **Today's rates**. It wins for that day. Empty the box to follow the market again.
@@ -56,7 +54,7 @@ Free websites pause after a month. Log in and press **"Run until 1 month from to
 
 | When | Do this | Screen |
 |---|---|---|
-| Truck of paddy arrives | **Type** the farmer's name, phone, village or code and pick them (↑/↓ and Enter). Their usual variety and today's rate fill in. **New farmer?** Choose *Add as new farmer*, then enter phone and village; bank details can come later. Enter the weighbridge readings, moisture and bags. **Save & Print Slip** prints two copies (farmer + office). | Paddy inward → New |
+| Truck of paddy arrives | **Type** the farmer's name, phone, village or code and pick them (↑/↓ and Enter). Their usual variety and today's rate fill in. **New farmer?** Choose *Add as new farmer*, then enter phone and village; bank details can come later. If it comes from a trader, choose *Bought from trader* first. Enter the weighbridge readings, moisture and bags. **Save & Print Slip** prints two copies (farmer + office). | Paddy inward → New |
 | Truck weighed loaded now, empty later | Enter the loaded weight, tick **Empty weight after unloading** and Save. The truck shows on the dashboard. After unloading, press **Enter Empty Weight**, then the slip prints. | Dashboard |
 | Find anything | Type in the **search box** at the top of the menu (or press `/`): a farmer name or phone, slip number, invoice number, truck number, or FCI lot/ACK. | Every screen |
 | Govt CMR paddy arrives | The same screen with Source = *Govt CMR paddy*. No payment is created. | Paddy inward → New |
@@ -80,9 +78,23 @@ Free websites pause after a month. Log in and press **"Run until 1 month from to
 
 ## 5. Backups
 
-A backup is taken every time `start.bat` runs, and with **Settings → Back Up Now**. The last 60 are kept in `backups\`. **Every week, copy the newest file to a pen drive or Google Drive.** If the PC fails, that copy is your data. To restore, stop MillDesk and copy the backup over `data\milldesk.sqlite3`.
+A backup is saved in `backups\` when `start.bat` runs, once a day while MillDesk is running, and with **Settings → Back Up Now**. The last 60 are kept.
 
-## 6. Technical notes
+**Second copy (set this up once):** in **Settings → Automatic second backup**, enter a folder and save. Every daily backup, and the files uploaded under Documents, are then copied to a `MillDesk Backups` folder inside it.
+- **Google Drive (best):** install the free *Google Drive for desktop*, sign in with the mill's own account, and enter its folder, usually `G:\My Drive`. Copies go online whenever there is internet.
+- **Pen drive:** enter its letter, for example `E:\`, and leave it plugged in.
+
+If the copy has not worked for 3 days, a red reminder appears. The backup has farmers' bank details, so keep that folder private.
+
+**To restore:** stop MillDesk and delete `data\milldesk.sqlite3-wal` and `data\milldesk.sqlite3-shm` if they are there. Copy the newest backup over `data\milldesk.sqlite3`, and copy the `uploads` folder into `data\`. Then run `start.bat`.
+
+## 6. Updates
+
+`start.bat` checks for a new version each time it opens and installs it by itself. It takes a backup first, never replaces the `data` folder, and goes back to the old version if the new one does not open. Without internet it simply starts as usual. The version is shown at the top of **Settings**.
+
+**To publish a version (developer):** raise the number in `VERSION`, run the tests, commit, tag it `v<number>`, then push the tag first and `main` after it. Mill PCs run whatever is published, so keep two-step login on for the GitHub account.
+
+## 7. Technical notes
 
 - Python 3.12+, Django 6.1, SQLite (WAL mode), the Waitress server and WhiteNoise. All are free and open source.
 - Stock is never stored as a number. It is always worked out from the inward, milling, sales, govt delivery and adjustment records, so it can't drift out of step with the books.
@@ -90,3 +102,14 @@ A backup is taken every time `start.bat` runs, and with **Settings → Back Up N
 - Tests: `python manage.py test mill`.
 - Optional free remote access for the owner from outside the mill: Tailscale (free personal plan) or a Cloudflare Tunnel.
 - HSN codes are preset to the client's current invoices (10063010 rice) plus 10064000 broken, 23024000 bran and 12130000 husk. **Confirm them with the accountant.**
+
+## Advances, cuts and accounts (26 Dec 2026)
+- **Farmer's amount** = paddy value − cash cutting % − hamali − lorry rent (if cut from the farmer) − other cuts.
+- **Lorry rent:** enter it only when the mill pays the lorry. Untick "Cut lorry rent from farmer" if the mill bears it. Do not enter the same rent again under Expenses.
+- **Out-turn %** on the inward slip is a record of the sample test. It does not change the amount.
+- **Advances** (given to farmers, taken from buyers) are cut from pending slips or invoices automatically, oldest due first, and any remainder from the next one. Editing or deleting a slip, invoice or advance works the balance out again. Never type an advance under "Other cuts". Staff can change "Advance to cut" on any slip or invoice (0 cuts nothing); the rest stays with that person for next time.
+- Cash and "paid this month" totals count an advance once, on the day the money moved.
+- **Bank accounts** (Settings → Bank accounts): each bank payment records which account it was paid from and which account it went to.
+- **Broken rice** has two products: Normal (Milling) and Sortex.
+- **Remembered words:** vehicle number, village, mandal, bank, town, transporter and similar boxes list what was saved before, and new text can always be typed. To remove a wrong one from the list, correct the record it was typed in.
+- **Sales report** is in the menu for managers and clerks, with an Excel download.

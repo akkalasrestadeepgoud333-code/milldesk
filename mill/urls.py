@@ -17,7 +17,7 @@ def total_of(field, kind="money", div=1):
 
 
 farmers = Crud(
-    m.Farmer, f.FarmerForm, "farmers", "Farmers & suppliers",
+    m.Farmer, f.FarmerForm, "farmers", "Farmers & traders",
     [("Code", "code"), ("Name", "name"), ("Village", "village"), ("Phone", "phone"),
      ("Bank", lambda o: f"{o.bank_name} ·{o.account_no[-4:]}" if o.account_no else "Missing"),
      ("Type", "get_kind_display")],
@@ -29,23 +29,55 @@ purchases = Crud(
     m.PaddyPurchase, f.PurchaseForm, "purchases", "Paddy inward",
     [("Slip", "number"), ("Date", "date", "date"),
      ("From", lambda o: o.farmer.name if o.farmer else f"CMR · {o.cmr_allotment.order_no}"),
-     ("Variety", "variety.name"), ("Bags", "bags"), ("Net qtl", "final_qtl", "qtl"),
-     ("Moist. %", "moisture_pct"), ("Payable", "net_payable", "money"), ("Due", "due_date", "date"),
-     ("Status", "status", "badge")],
+     ("Net qtl", "final_qtl", "qtl"), ("Payable", "net_payable", "money"),
+     ("Paid", lambda o: o.paid_amount or None, "money"), ("Balance", lambda o: o.balance or None, "money"),
+     ("Status", "status", "badge"), ("Due", "due_date", "date"), ("Variety", "variety.name"), ("Bags", "bags"),
+     ("Moist. %", "moisture_pct"), ("Out-turn %", "outturn_pct")],
     search=("number", "farmer__name", "farmer__village", "vehicle_no", "weighbridge_slip"),
     filters=("source", "status", "variety"), select=("farmer", "variety", "cmr_allotment"),
     icon="truck", detail="purchase_detail", new_label="New inward", date_field="date",
     total=("Total net weight", total_of("final_weight_kg", "qtl", 100)),
+    csv_extra=(("Paid", "paid_amount"), ("Balance", "balance")),
     subtitle="Every truck of paddy that comes in — weighment, deductions and what the farmer is owed.",
 )
 payments = Crud(
     m.FarmerPayment, f.FarmerPaymentForm, "payments", "Farmer payments",
     [("Date", "date", "date"), ("Farmer", "purchase.farmer.name"), ("Slip", "purchase.number"),
-     ("Amount", "amount", "money"), ("Mode", "get_mode_display"), ("UTR / cheque", "reference")],
-    search=("purchase__farmer__name", "purchase__number", "reference"), filters=("mode",),
-    select=("purchase__farmer",), icon="wallet", can_add=False, date_field="date",
-    total=("Total paid", total_of("amount")),
-    subtitle="Payments made to farmers. To pay someone, open their slip or use Payment run.",
+     ("Amount", "amount", "money"), ("Mode", "get_mode_display"), ("From account", "paid_from_text"),
+     ("To account", "paid_to"), ("UTR / cheque", "reference")],
+    search=("purchase__farmer__name", "purchase__number", "reference", "paid_to"), filters=("mode", "from_account"),
+    select=("purchase__farmer", "from_account"), icon="wallet", can_add=False, date_field="date",
+    total=("Total paid", total_of("amount")), exclude={"mode": m.ADV},
+    subtitle="Payments made to farmers. To pay someone, open their slip or use Payment run. Advances have their own list.",
+)
+ADVANCE_TABS = (("Given to farmers", "advances"), ("Taken from buyers", "buyer-advances"))
+farmer_advances = Crud(
+    m.FarmerAdvance, f.FarmerAdvanceForm, "advances", "Advances",
+    [("Date", "date", "date"), ("Farmer", "farmer.name"), ("Given", "amount", "money"),
+     ("Adjusted", lambda o: o.used or None, "money"), ("Advance left", lambda o: o.left or None, "money"),
+     ("Mode", "get_mode_display"), ("From account", "from_account"), ("To account", "paid_to"),
+     ("UTR / cheque", "reference")],
+    search=("farmer__name", "farmer__phone", "farmer__village", "reference"), filters=("mode", "from_account"),
+    select=("farmer", "from_account"), icon="wallet", date_field="date", new_label="Give advance", tabs=ADVANCE_TABS,
+    total=("Total given", total_of("amount")), csv_extra=(("Adjusted", "used"), ("Advance left", "left")),
+    subtitle="Money given to farmers before their paddy comes. It is cut from their slips by itself.",
+)
+buyer_advances = Crud(
+    m.BuyerAdvance, f.BuyerAdvanceForm, "buyer-advances", "Advances",
+    [("Date", "date", "date"), ("Buyer", "buyer.name"), ("Received", "amount", "money"),
+     ("Adjusted", lambda o: o.used or None, "money"), ("Advance left", lambda o: o.left or None, "money"),
+     ("Mode", "get_mode_display"), ("In account", "to_account"), ("UTR / cheque", "reference")],
+    search=("buyer__name", "reference"), filters=("mode", "to_account"), select=("buyer", "to_account"),
+    icon="wallet", date_field="date", new_label="Take advance", tabs=ADVANCE_TABS,
+    total=("Total received", total_of("amount")), csv_extra=(("Adjusted", "used"), ("Advance left", "left")),
+    subtitle="Money taken from buyers before their invoice. It is cut from their invoices by itself.",
+)
+accounts = Crud(
+    m.MillAccount, f.MillAccountForm, "accounts", "Bank accounts",
+    [("Name", "name"), ("Holder", "holder"), ("Bank", "bank_name"), ("Account no.", "account_no"), ("IFSC", "ifsc"),
+     ("Paid to farmers", "paid_out", "money"), ("Received from buyers", "received", "money"), ("Active", "active", "bool")],
+    search=("name", "holder", "bank_name", "account_no"), icon="banknote", new_label="Add account", manager_add=True,
+    subtitle="Accounts the mill pays from and receives into. Staff choose one with every bank payment.",
 )
 sales = Crud(
     m.Sale, f.SaleForm, "sales", "Sales & invoices",
@@ -162,6 +194,7 @@ urlpatterns = [
     path("reminders/<int:pk>/done/", v.reminder_done, name="reminder_done"),
     path("farmers/<int:pk>/", v.farmer_detail, name="farmer_detail"),
     path("lookup/<str:kind>/", v.lookup, name="lookup"),
+    path("suggest/<str:kind>/", v.suggest, name="suggest"),
     path("search/", v.search, name="search"),
     path("purchases/new/", v.purchase_form, name="purchases_new"),
     path("purchases/<int:pk>/edit/", v.purchase_form, name="purchases_edit"),
@@ -170,6 +203,9 @@ urlpatterns = [
     path("purchases/<int:pk>/pay/", v.purchase_pay, name="purchase_pay"),
     path("payments/run/", v.payment_run, name="payment_run"),
     path("farmers/<int:pk>/pay/", v.farmer_pay, name="farmer_pay"),
+    path("advances/new/", v.advance_new, {"kind": "farmer"}, name="advances_new"),
+    path("buyer-advances/new/", v.advance_new, {"kind": "buyer"}, name="buyer-advances_new"),
+    path("sales-report/", v.sales_report, name="sales_report"),
     path("sales/new/", v.sale_form, name="sales_new"),
     path("sales/<int:pk>/edit/", v.sale_form, name="sales_edit"),
     path("sales/<int:pk>/", v.sale_detail, name="sale_detail"),
@@ -202,6 +238,6 @@ urlpatterns = [
 ]
 
 # Generic list/edit/delete screens (specific views above take priority for the same URL).
-for crud in (farmers, purchases, payments, sales, buyers, batches, cmr, deliveries, expenses, documents, labourers,
+for crud in (farmers, purchases, payments, farmer_advances, buyer_advances, accounts, sales, buyers, batches, cmr, deliveries, expenses, documents, labourers,
              works, machines, maint_logs, varieties, products, brokers):
     urlpatterns += crud.urls()

@@ -1,0 +1,52 @@
+/* The mill's own scene: a paddy field at sunrise behind the greeting, and a colour for every topic. */
+.scene { background: #0f4d2c url("../img/field.svg") right bottom / cover no-repeat; }
+.hero, .hero h1, .hero p { color: #fff; }
+.page-head.hero { border-radius: var(--radius-xl, 28px); padding: var(--space-8) var(--space-8) 76px; margin-bottom: 0; align-items: flex-start; }
+.page-head.hero p { color: rgb(255 255 255 / 0.9); }
+.hero .btn-tinted { background: rgb(8 40 23 / 0.72); color: #fff; } .hero .btn-tinted:hover { background: rgb(8 40 23 / 0.88); }
+.hero .btn-primary { background: #fff; color: #0f4d2c; } .hero .btn-primary:hover { background: #eaf5ee; }
+.o-head.hero { border-radius: var(--radius-xl, 28px); padding: var(--space-6) var(--space-5) 64px; margin-bottom: 0; }
+.o-head.hero p { color: rgb(255 255 255 / 0.9); }
+.hero .btn-small { color: #fff; background: rgb(8 40 23 / 0.72) !important; padding: 8px 14px; border-radius: 999px; white-space: nowrap; }
+/* The rate board rises over the field */
+.hero + #rates-live { margin: -48px var(--space-4) 0; position: relative; }
+.hero + #rates-live .rates { box-shadow: var(--shadow-md, var(--shadow-sm)); }
+.rates.on { background: linear-gradient(180deg, color-mix(in srgb, var(--green) 14%, var(--surface)), var(--surface) 60%); }
+.rate { padding: var(--space-2) var(--space-3); border-radius: 12px; background: color-mix(in srgb, var(--label) 4%, transparent); }
+
+/* Topic colours */
+.stat[class] { background: linear-gradient(135deg, color-mix(in srgb, var(--c) 17%, var(--surface)), color-mix(in srgb, var(--c) 5%, var(--surface))); }
+.stat-label { color: var(--label); }
+.stat-label .icon { width: 36px; height: 36px; padding: 8px; border-radius: 11px; }
+.tile:not(.hero):has(.tile-ic) { background: linear-gradient(135deg, color-mix(in srgb, var(--tc, var(--green)) 15%, var(--surface)), var(--surface)); }
+.tiles .tile:nth-child(2) { --tc: #d97706; } .tiles .tile:nth-child(3) { --tc: #0a84ff; } .tiles .tile:nth-child(4) { --tc: #a0672f; }
+.tiles .tile:nth-child(5) { --tc: #30a46c; } .tiles .tile:nth-child(6) { --tc: #8b5cf6; }
+.stock-bar { height: 6px; margin-top: 6px; border-radius: 9px; background: var(--fill-tertiary); overflow: hidden; }
+.stock-bar span { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, #1a7f45, #d6a53a); }
+
+/* Sidebar symbols in colour, grouped by kind of work */
+.sidebar .nav a .icon { width: 26px; height: 26px; padding: 5px; border-radius: 7px; background: var(--n, #1a7f45); color: #fff; }
+.nav a[href^="/rates"], .nav a[href^="/payments"], .nav a[href^="/expenses"] { --n: #b45309; }
+.nav a[href^="/reminders"] { --n: #c5221f; } .nav a[href^="/sales"], .nav a[href^="/buyers"], .nav a[href^="/daybook"] { --n: #0066cc; }
+.nav a[href^="/cmr"], .nav a[href^="/deliveries"], .nav a[href^="/owner"] { --n: #6b3fc9; } .nav a[href^="/stock"] { --n: #7a4a21; }
+.nav a[href^="/labour"], .nav a[href^="/maintenance"], .nav a[href^="/documents"], .nav a[href^="/database"], .nav a[href^="/settings"] { --n: #55606b; }
+.nav a[href^="/reports"], .nav a[href^="/milling"] { --n: #0f766e; }
+
+/* Light / Dark / Auto */
+.theme { display: flex; gap: 2px; padding: 2px; margin: var(--space-3) 0; border-radius: 999px; background: var(--fill-tertiary); }
+.theme button { flex: 1; min-height: 32px; border: 0; border-radius: 999px; background: none; color: var(--label); font: var(--text-footnote); font-weight: 600; cursor: pointer; }
+.theme button[aria-pressed=true] { background: var(--surface); box-shadow: var(--shadow-xs); }
+.o-wrap .theme { margin: var(--space-8) 0 var(--space-4); } .auth-card .theme { margin: var(--space-5) 0 0; }
+.auth.scene { min-height: 100dvh; }
+
+@media (max-width: 960px) {
+  .page-head.hero { padding: var(--space-6) var(--space-5) 68px; }
+  .hero + #rates-live { margin-inline: var(--space-2); }
+  .hero + #rates-live .rates { padding-inline: var(--space-3); }
+}
+@media print { .scene { background: none; } }
+
+/* Phones: text covers the whole banner, so the sun is left out and only the field shows */
+@media (max-width: 960px) { .hero.scene { background-image: linear-gradient(180deg, #0f4d2c 50%, rgb(15 77 44 / 0) 85%), url("../img/field.svg"); } }
+.rates > .rates-grid { grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); }
+.side-search input[type=search]:not([type=checkbox]):not([type=radio]) { background: var(--fill-tertiary) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%238e8e93' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='11' cy='11' r='8'/%3E%3Cpath d='m21 21-4.3-4.3'/%3E%3C/svg%3E") 11px center no-repeat; border-color: transparent; font: var(--text-subheadline); }

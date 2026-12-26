@@ -1,7 +1,7 @@
 {% extends "mill/base.html" %}{% load mill_tags %}
 {% block title %}Dashboard{% endblock %}{% block topbar %}Dashboard{% endblock %}
 {% block content %}
-<div class="page-head">
+<div class="page-head hero scene">
   <div><h1>Good {% now "G" as hr %}{% if hr|add:0 < 12 %}morning{% elif hr|add:0 < 17 %}afternoon{% else %}evening{% endif %}, {{ user.first_name|default:user.username }}</h1>
     <p>{{ h.today|date:"l, j F Y" }}</p></div>
   <div class="actions">
@@ -24,6 +24,10 @@
     <div class="stat-label">{% icon 'receipt' 14 %} To collect from buyers</div>
     <div class="stat-value">₹{{ h.to_collect_total|short }}</div>
     <div class="stat-note {% if h.to_collect_overdue %}bad{% endif %}">{% if h.to_collect_overdue %}₹{{ h.to_collect_overdue|short }} overdue{% else %}{{ h.to_collect_count }} invoice{{ h.to_collect_count|pluralize }}{% endif %}</div></a>
+  {% if h.advance_farmers or h.advance_buyers %}<a class="stat" href="{% url 'advances_list' %}">
+    <div class="stat-label">{% icon 'banknote' 14 %} Advance with farmers</div>
+    <div class="stat-value">₹{{ h.advance_farmers|short }}</div>
+    <div class="stat-note">Taken from buyers ₹{{ h.advance_buyers|short }}</div></a>{% endif %}
   <a class="stat" href="{% url 'stock' %}">
     <div class="stat-label">{% icon 'boxes' 14 %} Stock</div>
     <div class="stat-value">{{ h.rice_stock_qtl|qtl }} <span class="small muted">qtl rice</span></div>
@@ -67,7 +71,7 @@
     {% if h.stock %}
     <div class="table-wrap" style="margin-top:var(--space-2)"><table class="data">
       <thead><tr><th>Product</th><th class="qtl">In stock</th><th class="qtl">Held</th><th class="qtl">Available</th></tr></thead>
-      <tbody>{% for r in h.stock %}<tr><td>{{ r.product }}{% if r.low %} <span class="badge badge-orange">Low</span>{% endif %}</td>
+      <tbody>{% for r in h.stock %}<tr><td>{{ r.product }}{% if r.low %} <span class="badge badge-orange">Low</span>{% endif %}<div class="stock-bar" aria-hidden="true"><span style="width:{% widthratio r.balance h.stock_max 100 %}%"></span></div></td>
         <td class="qtl">{{ r.balance|qtl }}</td><td class="qtl">{{ r.held|qtl|default:"—" }}</td><td class="qtl"><strong>{{ r.available|qtl }}</strong></td></tr>{% endfor %}</tbody>
     </table></div>
     {% else %}<div class="empty"><strong>No stock yet</strong>Stock appears after the first milling batch, or add opening stock.</div>{% endif %}

@@ -12,33 +12,39 @@
   <table class="meta">
     <tr><th>Slip No.</th><td><b>{{ p.number }}</b></td><th>Date</th><td>{{ p.date|date:"d-M-Y" }}</td></tr>
     {% if p.farmer %}
-    <tr><th>Farmer</th><td><b>{{ p.farmer.name }}</b>{% if p.farmer.father_name %} S/o {{ p.farmer.father_name }}{% endif %}</td><th>Code</th><td>{{ p.farmer.code }}</td></tr>
+    <tr><th>{{ p.party }}</th><td><b>{{ p.farmer.name }}</b>{% if p.farmer.father_name %} S/o {{ p.farmer.father_name }}{% endif %}</td><th>Code</th><td>{{ p.farmer.code }}</td></tr>
     <tr><th>Village</th><td>{{ p.farmer.village }}{% if p.farmer.mandal %}, {{ p.farmer.mandal }}{% endif %}</td><th>Phone</th><td>{{ p.farmer.phone }}</td></tr>
     {% else %}
     <tr><th>Govt CMR</th><td colspan="3">{{ p.cmr_allotment }}</td></tr>
     {% endif %}
     <tr><th>Variety</th><td>{{ p.variety }}</td><th>Vehicle</th><td>{{ p.vehicle_no|default:"—" }}</td></tr>
   </table>
-  <table class="lines">
+  <div class="cols"><table class="lines">
     <tr><td>Gross weight</td><td class="r">{{ p.gross_kg|inr }} kg</td></tr>
     <tr><td>Less: Tare</td><td class="r">{{ p.tare_kg|inr }} kg</td></tr>
     <tr><td>Net weight</td><td class="r">{{ p.net_weight_kg|inr }} kg</td></tr>
     <tr><td>Less: Gunny ({{ p.bags }} bags × {{ company.bag_weight_kg|floatformat:"-3" }} kg)</td><td class="r">{{ p.bag_deduction_kg|inr }} kg</td></tr>
     <tr><td>Less: Moisture {{ p.moisture_pct }}% (std {{ company.moisture_standard|floatformat:"-2" }}%)</td><td class="r">{{ p.moisture_deduction_kg|inr }} kg</td></tr>
+    {% if p.outturn_pct != None %}<tr><td>Out-turn (sample)</td><td class="r">{{ p.outturn_pct|floatformat:"-2" }}%</td></tr>{% endif %}
     {% if p.other_deduction_kg %}<tr><td>Less: Other</td><td class="r">{{ p.other_deduction_kg|inr }} kg</td></tr>{% endif %}
-    <tr class="tot"><td>Final weight</td><td class="r">{{ p.final_weight_kg|inr }} kg = {{ p.final_qtl|qtl }} Qtl</td></tr>
-    {% if p.source == 'PRIVATE' %}
+    <tr class="tot"><td>Final weight</td><td class="r">{{ p.final_weight_kg|inr }} kg<br>= {{ p.final_qtl|qtl }} Qtl</td></tr>
+  </table>
+  {% if p.bought %}<table class="lines">
     <tr><td>Amount @ ₹{{ p.rate_per_qtl|inr }} / Qtl</td><td class="r">₹ {{ p.gross_amount|inr }}</td></tr>
+    {% if p.cash_cut_amount %}<tr><td>Less: Cash cutting {{ p.cash_cut_pct|floatformat:"-2" }}%</td><td class="r">₹ {{ p.cash_cut_amount|inr }}</td></tr>{% endif %}
+    {% if p.lorry_cut %}<tr><td>Less: Lorry rent</td><td class="r">₹ {{ p.lorry_cut|inr }}</td></tr>{% endif %}
     {% if p.hamali_charged %}<tr><td>Less: Hamali</td><td class="r">₹ {{ p.hamali_charged|inr }}</td></tr>{% endif %}
     {% if p.other_charges %}<tr><td>Less: Other cuts</td><td class="r">₹ {{ p.other_charges|inr }}</td></tr>{% endif %}
     <tr class="tot"><td>Net payable</td><td class="r">₹ {{ p.net_payable|inr }}</td></tr>
-    {% endif %}
-  </table>
-  {% if p.source == 'PRIVATE' %}
+    {% for pay in payments %}<tr><td>{% if pay.advance_id %}Less: Advance ({{ pay.advance.date|date:"d-M" }}){% else %}Less: Paid {{ pay.date|date:"d-M" }}, {% if pay.mode == 'CASH' %}Cash{% else %}{{ pay.paid_from_text|default:pay.get_mode_display }}{% endif %}{% endif %}</td><td class="r">₹ {{ pay.amount|inr }}</td></tr>{% endfor %}
+    {% if payments %}<tr class="tot"><td>Balance</td><td class="r">₹ {{ p.balance|inr }}</td></tr>{% endif %}
+  </table>{% endif %}</div>
+  {% if p.bought %}
   <p class="words">{{ p.net_payable|words }}</p>
-  <p class="due">Payment will be credited on or after <b>{{ p.due_date|date:"d-M-Y" }}</b>{% if p.farmer.account_no %} to A/c ****{{ p.farmer.account_no|slice:"-4:" }} ({{ p.farmer.bank_name }}){% endif %}.</p>
+  {% if p.balance > 0 %}<p class="due">{% if payments %}Balance{% else %}Payment{% endif %} will be credited on or after <b>{{ p.due_date|date:"d-M-Y" }}</b>{% if p.farmer.account_no %} to A/c ****{{ p.farmer.account_no|slice:"-4:" }} ({{ p.farmer.bank_name }}){% endif %}.</p>{% endif %}
   {% endif %}
-  <footer class="sign"><span>Farmer's signature</span><span>for {{ company.name }}<br><br>Authorised Signatory</span></footer>
+  {% if advance_left %}<p class="due">Advance still with {{ p.party|lower }}: <b>₹ {{ advance_left|inr }}</b></p>{% endif %}
+  <footer class="sign"><span>{% if p.farmer %}{{ p.party }}{% else %}Farmer{% endif %}'s signature</span><span>for {{ company.name }}<br><br>Authorised Signatory</span></footer>
 </section>
 {% endfor %}
 </body></html>

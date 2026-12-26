@@ -8,9 +8,9 @@ python --version || (echo Python is not installed. Install it free from python.o
 python -m pip install --upgrade pip >nul
 python -m pip install -r requirements.txt || (echo Could not install packages. Check the internet connection. & pause & exit /b 1)
 python manage.py migrate --noinput || (pause & exit /b 1)
-python manage.py setup_mill
+python manage.py setup_mill --ask || (pause & exit /b 1)
 python manage.py collectstatic --noinput >nul
 echo.
-echo Setup done. WRITE DOWN the manager login shown above.
+echo Setup done. Write down the manager ID and password shown above.
 echo Next: double-click start.bat
 pause

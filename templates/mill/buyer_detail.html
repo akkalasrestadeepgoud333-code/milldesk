@@ -5,18 +5,23 @@
   <div><a class="crumb" href="{% url 'buyers_list' %}">{% icon 'chevron-left' 16 %} Buyers</a>
     <h1>{{ buyer.name }}</h1><p>{{ buyer.get_kind_display }}{% if buyer.city %} · {{ buyer.city }}{% endif %}{% if buyer.gstin %} · GSTIN {{ buyer.gstin }}{% endif %}</p></div>
   <div class="actions"><a class="btn" href="{% url 'buyers_edit' buyer.pk %}">{% icon 'pencil' 16 %} Edit</a>
+    <a class="btn" href="{% url 'buyer-advances_new' %}?buyer={{ buyer.pk }}">{% icon 'banknote' 16 %} Take Advance</a>
     <a class="btn btn-primary" href="{% url 'sales_new' %}?buyer={{ buyer.pk }}">{% icon 'receipt' 16 %} New Invoice</a></div>
 </div>
 <div class="stats">
   <div class="stat"><div class="stat-label">Total billed</div><div class="stat-value">₹{{ billed|short }}</div></div>
   <div class="stat"><div class="stat-label">Received</div><div class="stat-value">₹{{ received|short }}</div></div>
   <div class="stat"><div class="stat-label">Balance due</div><div class="stat-value">₹{{ balance|inr }}</div>{% if buyer.opening_balance %}<div class="stat-note">incl. opening ₹{{ buyer.opening_balance|inr }}</div>{% endif %}</div>
+  {% if advance_left %}<div class="stat"><div class="stat-label">Advance left</div><div class="stat-value">₹{{ advance_left|inr }}</div><div class="stat-note">cut from the next invoice</div></div>{% endif %}
 </div>
 <section class="card card-flush"><div class="card-head"><h2>Invoices</h2></div>
   {% if sales %}<div class="table-wrap" style="margin-top:var(--space-2)"><table class="data">
     <thead><tr><th>No.</th><th>Date</th><th class="qtl">Qtl</th><th class="money">Amount</th><th>Due</th><th>Status</th></tr></thead>
     <tbody>{% for sl in sales %}<tr class="link" data-href="{{ sl.get_absolute_url }}"><td><a class="row-link" href="{{ sl.get_absolute_url }}">{{ sl.number }}</a></td><td>{{ sl.date|date:"j M Y" }}</td><td class="qtl">{{ sl.total_qtl|qtl }}</td><td class="money">₹{{ sl.grand_total|inr }}</td><td>{{ sl.due_date|date:"j M" }}</td><td>{% badge sl.status %}</td></tr>{% endfor %}</tbody>
   </table></div>{% else %}<div class="empty">No invoices yet.</div>{% endif %}</section>
+{% if advances %}<section class="card card-flush" style="margin-top:var(--space-5)"><div class="card-head"><h2>Advances</h2></div>
+  <div class="table-wrap" style="margin-top:var(--space-2)"><table class="data"><thead><tr><th>Date</th><th>Mode</th><th>In account</th><th>UTR / cheque</th><th class="money">Amount</th><th class="money">Adjusted</th><th class="money">Left</th></tr></thead>
+  <tbody>{% for a in advances %}<tr class="link" data-href="{% url 'buyer-advances_edit' a.pk %}"><td><a class="row-link" href="{% url 'buyer-advances_edit' a.pk %}">{{ a.date|date:"j M Y" }}</a></td><td>{{ a.get_mode_display }}</td><td>{{ a.to_account|default:"—" }}</td><td>{{ a.reference|default:"—" }}</td><td class="money">₹{{ a.amount|inr }}</td><td class="money">₹{{ a.used|inr }}</td><td class="money">₹{{ a.left|inr }}</td></tr>{% endfor %}</tbody></table></div></section>{% endif %}
 <section class="card" style="margin-top:var(--space-5)"><div class="card-head"><h2>Contact</h2></div>
   <div class="kv"><div><span>Contact person</span><strong>{{ buyer.contact_person|default:"—" }}</strong></div>
   <div><span>Phone</span><strong>{{ buyer.phone|default:"—" }}</strong></div>

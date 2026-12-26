@@ -3,10 +3,13 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Log In · MillDesk</title>
-<link rel="stylesheet" href="{% static 'css/tokens.css' %}"><link rel="stylesheet" href="{% static 'css/app.css' %}">
+<link rel="stylesheet" href="{% static 'css/tokens.css' %}"><link rel="stylesheet" href="{% static 'css/app.css' %}"><link rel="stylesheet" href="{% static 'css/polish.css' %}">
+<link rel="stylesheet" href="{% static 'css/scene.css' %}">
+<script>try{const t=localStorage.getItem('theme');if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
+
 </head>
 <body>
-<main class="auth">
+<main class="auth scene">
   <form class="auth-card" method="post">{% csrf_token %}
     <span class="brand-mark" style="width:48px;height:48px;border-radius:var(--radius-md)">{% icon 'wheat' 28 %}</span>
     <h1>Log in to MillDesk</h1>
@@ -20,6 +23,7 @@
     </div>
     <input type="hidden" name="next" value="{{ next }}">
     <button class="btn btn-primary btn-lg" type="submit" style="width:100%;margin-top:var(--space-6)">Log In</button>
+  {% include "mill/_theme.html" %}
   </form>
 </main>
 </body>

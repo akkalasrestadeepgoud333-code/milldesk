@@ -8,21 +8,22 @@
   <div class="actions">
     {% if p.awaiting_tare %}<a class="btn btn-primary" href="{% url 'purchases_edit' p.pk %}">{% icon 'pencil' 16 %} Enter Empty Weight</a>
     {% else %}
-    {% if whatsapp %}<a class="btn btn-wa" href="{{ whatsapp }}" target="_blank" rel="noopener">{% icon 'message' 16 %} WhatsApp Farmer</a>{% endif %}
+    {% if whatsapp %}<a class="btn btn-wa" href="{{ whatsapp }}" target="_blank" rel="noopener">{% icon 'message' 16 %} WhatsApp {{ p.party }}</a>{% endif %}
     <a class="btn" href="{% url 'purchase_slip' p.pk %}">{% icon 'printer' 16 %} Print Slip</a>
     <a class="btn" href="{% url 'purchases_edit' p.pk %}">{% icon 'pencil' 16 %} Edit</a>
-    {% if p.source == 'PRIVATE' and p.balance > 0 %}<a class="btn btn-primary" href="{% url 'purchase_pay' p.pk %}">{% icon 'wallet' 16 %} Record Payment</a>{% endif %}
+    {% if p.bought and p.balance > 0 %}<a class="btn btn-primary" href="{% url 'purchase_pay' p.pk %}">{% icon 'wallet' 16 %} Record Payment</a>{% endif %}
     {% endif %}
   </div>
 </div>
 
 {% if p.awaiting_tare %}<div class="messages"><div class="msg warning">Truck weighed loaded at {{ p.gross_kg|floatformat:"0" }} kg. After unloading, weigh it empty and enter that weight. The amount is worked out then.</div></div>{% endif %}
-{% if p.farmer and not p.farmer.bank_ready and p.source == 'PRIVATE' and p.balance > 0 %}<div class="messages"><div class="msg warning">{{ p.farmer.name }} has no bank details yet. <a href="{% url 'farmers_edit' p.farmer.pk %}">Add them now</a> so payment isn't delayed.</div></div>{% endif %}
+{% if p.farmer and not p.farmer.bank_ready and p.bought and p.balance > 0 %}<div class="messages"><div class="msg warning">{{ p.farmer.name }} has no bank details yet. <a href="{% url 'farmers_edit' p.farmer.pk %}">Add them now</a> so payment isn't delayed.</div></div>{% endif %}
 <div class="stats">
   <div class="stat"><div class="stat-label">Final weight</div><div class="stat-value">{{ p.final_qtl|qtl }} <span class="small muted">qtl</span></div><div class="stat-note">{{ p.bags }} bags</div></div>
-  {% if p.source == 'PRIVATE' %}
-  <div class="stat"><div class="stat-label">Payable</div><div class="stat-value">₹{{ p.net_payable|inr }}</div><div class="stat-note">at ₹{{ p.rate_per_qtl|inr0 }}/qtl</div></div>
-  <div class="stat"><div class="stat-label">Paid</div><div class="stat-value">₹{{ p.paid_amount|inr }}</div><div class="stat-note {% if p.balance > 0 %}{% if p.is_overdue %}bad{% endif %}{% else %}good{% endif %}">{% if p.balance > 0 %}₹{{ p.balance|inr }} pending{% else %}Fully paid{% endif %}</div></div>
+  {% if p.bought %}
+  <div class="stat"><div class="stat-label">Payable</div><div class="stat-value">₹{{ p.net_payable|inr }}</div><div class="stat-note">at ₹{{ p.rate_per_qtl|inr0 }}/qtl, after cuts</div></div>
+  <div class="stat"><div class="stat-label">Paid</div><div class="stat-value">₹{{ p.paid_amount|inr }}</div><div class="stat-note">{% if p.advance_used %}incl. advance ₹{{ p.advance_used|inr }}{% endif %}</div></div>
+  <div class="stat"><div class="stat-label">Balance</div><div class="stat-value">₹{{ p.balance|inr }}</div><div class="stat-note {% if p.balance > 0 %}{% if p.is_overdue %}bad{% endif %}{% else %}good{% endif %}">{% if p.balance > 0 %}still to pay{% elif p.balance < 0 %}Paid too much{% elif p.awaiting_tare %}{% else %}Fully paid{% endif %}</div></div>
   <div class="stat"><div class="stat-label">Payment due</div><div class="stat-value" style="font-size:1.375rem">{{ p.due_date|date:"j M Y" }}</div><div class="stat-note {% if p.is_overdue %}bad{% endif %}">{% if p.is_overdue %}Overdue{% else %}{{ p.buffer_days }}-day buffer{% endif %}</div></div>
   {% endif %}
 </div>
@@ -35,6 +36,7 @@
       <tr><td><strong>Net weight</strong></td><td class="r"><strong>{{ p.net_weight_kg|inr }} kg</strong></td></tr>
       <tr><td>Gunny bags ({{ p.bags }})</td><td class="r">− {{ p.bag_deduction_kg|inr }} kg</td></tr>
       <tr><td>Moisture {{ p.moisture_pct }}% (standard {{ company.moisture_standard|floatformat:"-2" }}%)</td><td class="r">− {{ p.moisture_deduction_kg|inr }} kg</td></tr>
+      {% if p.outturn_pct != None %}<tr><td>Out-turn {{ p.outturn_pct|floatformat:"-2" }}% (sample)</td><td class="r">about {{ p.expected_rice_qtl|qtl }} qtl rice</td></tr>{% endif %}
       <tr><td>Other deduction</td><td class="r">− {{ p.other_deduction_kg|inr }} kg</td></tr>
       <tr><td><strong>Final weight</strong></td><td class="r"><strong>{{ p.final_weight_kg|inr }} kg</strong></td></tr>
     </tbody></table></section>
@@ -44,9 +46,11 @@
       <div><span>Weighbridge slip</span><strong>{{ p.weighbridge_slip|default:"—" }}</strong></div>
       <div><span>Broker</span><strong>{{ p.broker|default:"—" }}</strong></div>
       {% if p.commission %}<div><span>Broker commission</span><strong>₹{{ p.commission|inr }}</strong></div>{% endif %}
-      {% if p.source == 'PRIVATE' %}
+      {% if p.bought %}
       <div><span>Value</span><strong>₹{{ p.gross_amount|inr }}</strong></div>
+      <div><span>Cash cutting ({{ p.cash_cut_pct|floatformat:"-2" }}%)</span><strong>₹{{ p.cash_cut_amount|inr }}</strong></div>
       <div><span>Hamali cut</span><strong>₹{{ p.hamali_charged|inr }}</strong></div>
+      <div><span>Lorry rent</span><strong>₹{{ p.lorry_rent|inr }}{% if p.lorry_rent %} ({% if p.lorry_from_farmer %}cut from {{ p.party|lower }}{% else %}mill bears it{% endif %}){% endif %}</strong></div>
       <div><span>Other cuts</span><strong>₹{{ p.other_charges|inr }}</strong></div>
       {% endif %}
       <div><span>Quality notes</span><strong>{{ p.quality_notes|default:"—" }}</strong></div>
@@ -54,13 +58,15 @@
     </div></section>
 </div>
 
-{% if p.source == 'PRIVATE' %}
+{% if p.bought %}
 <section class="card card-flush" style="margin-top:var(--space-5)">
   <div class="card-head"><h2>Payments</h2>{% if p.farmer and not p.farmer.bank_ready %}<span class="badge badge-orange">Bank details missing</span>{% endif %}</div>
   {% if payments %}<div class="table-wrap" style="margin-top:var(--space-2)"><table class="data">
-    <thead><tr><th>Date</th><th>Mode</th><th>UTR / cheque</th><th class="money">Amount</th></tr></thead>
-    <tbody>{% for pay in payments %}<tr><td>{{ pay.date|date:"j M Y" }}</td><td>{{ pay.get_mode_display }}</td><td>{{ pay.reference|default:"—" }}</td><td class="money">₹{{ pay.amount|inr }}</td></tr>{% endfor %}</tbody>
+    <thead><tr><th>Date</th><th>Mode</th><th>From account</th><th>To account</th><th>UTR / cheque</th><th class="money">Amount</th></tr></thead>
+    <tbody>{% for pay in payments %}<tr><td>{{ pay.date|date:"j M Y" }}</td><td>{{ pay.get_mode_display }}{% if pay.advance_id %}<div class="small muted">given {{ pay.advance.date|date:"j M Y" }}</div>{% endif %}</td><td>{{ pay.paid_from_text|default:"—" }}</td><td>{{ pay.paid_to|default:"—" }}</td><td>{{ pay.reference|default:"—" }}</td><td class="money">₹{{ pay.amount|inr }}</td></tr>{% endfor %}</tbody>
+    <tfoot><tr><td colspan="5">Paid ₹{{ p.paid_amount|inr }} of ₹{{ p.net_payable|inr }}</td><td class="money">Balance ₹{{ p.balance|inr }}</td></tr></tfoot>
   </table></div>{% else %}<div class="empty"><strong>Not paid yet</strong>Due on {{ p.due_date|date:"j M Y" }}.</div>{% endif %}
+  {% if advance_left %}<p class="small" style="padding:var(--space-3) var(--space-5) var(--space-4)">Advance still with {{ p.farmer.name }}: <strong>₹{{ advance_left|inr }}</strong>. {% if p.balance > 0 %}To cut more here, press Edit and change “Advance to cut”.{% endif %}</p>{% endif %}
 </section>
 {% endif %}
 {% if labour %}

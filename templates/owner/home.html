@@ -1,7 +1,7 @@
 {% extends "owner/base.html" %}{% load mill_tags %}
 {% block title %}Today{% endblock %}
 {% block content %}
-<header class="o-head">
+<header class="o-head hero scene">
   <div><h1>{{ company.name|title }}</h1><p>{{ h.today|date:"l, j F" }}</p></div>
   {% if is_manager %}<a class="btn-small" href="{% url 'dashboard' %}">Staff app</a>{% else %}
   <form method="post" action="{% url 'logout' %}">{% csrf_token %}<button class="btn-small" style="background:none;border:0;cursor:pointer" type="submit">Log Out</button></form>{% endif %}

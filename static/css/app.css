@@ -254,7 +254,8 @@ input[readonly] { background: var(--surface-2); }
 }
 
 /* ---------- Type-to-search (farmers, buyers) ---------- */
-.lookup { position: relative; }
+.lookup, .suggest { position: relative; }
+.suggest > input { width: 100%; }
 .lookup input[type=text] { width: 100%; }
 .lookup-list { position: absolute; z-index: 30; left: 0; right: 0; top: calc(100% + 4px); margin: 0; padding: 4px; list-style: none;
   max-height: 320px; overflow-y: auto; background: var(--bg-elevated); border-radius: 12px; box-shadow: var(--shadow-lg);

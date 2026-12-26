@@ -37,6 +37,8 @@ body.a5 .slip { width: 148mm; min-height: 200mm; margin: 16px auto; padding: 8mm
 .meta, .lines { width: 100%; border-collapse: collapse; margin-top: 8px; }
 .meta th { text-align: left; font-weight: 400; color: #333; width: 17%; padding: 3px 4px; font-size: 10.5px; }
 .meta td { padding: 3px 4px; border-bottom: 1px dotted #999; font-size: 11.5px; }
+.cols { display: grid; grid-template-columns: 1fr 1fr; gap: 5mm; align-items: start; }
+.cols > .lines:only-child { grid-column: 1 / -1; }
 .lines td { padding: 4px; border-bottom: 1px solid #ddd; font-size: 11.5px; }
 .lines .tot td { font-weight: 700; border-top: 1px solid #000; border-bottom: 1px solid #000; font-size: 12.5px; }
 .slip .words { font-weight: 700; margin: 8px 0 2px; }

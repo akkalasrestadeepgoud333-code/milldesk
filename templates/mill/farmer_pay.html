@@ -24,7 +24,7 @@
     <h2>Payment</h2>
     {% if farmer.bank_ready %}<p class="small" style="margin-bottom:var(--space-4)"><strong>{{ farmer.account_holder|default:farmer.name }}</strong><br>{{ farmer.bank_name }} · A/c {{ farmer.account_no }}<br>IFSC {{ farmer.ifsc }}</p>
     {% else %}<p class="small" style="color:var(--orange-text);font-weight:600;margin-bottom:var(--space-4)">No bank details. <a href="{% url 'farmers_edit' farmer.pk %}">Add them</a>, or pay by cash or cheque.</p>{% endif %}
-    <div class="form-grid" style="grid-template-columns:1fr">{% include "mill/_fields.html" with fields=form|pick:"date,amount,mode,reference,paid_from,notes" %}</div>
+    <div class="form-grid" style="grid-template-columns:1fr">{% include "mill/_fields.html" with fields=form|pick:"date,amount,mode,from_account,reference,paid_to,notes" %}</div>
     <button class="btn btn-primary btn-lg" type="submit" style="width:100%;margin-top:var(--space-5)">{% icon 'check' 18 %} Record Payment</button>
   </aside>
 </div>

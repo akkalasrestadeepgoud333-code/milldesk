@@ -5,13 +5,13 @@ from decimal import Decimal
 from urllib.parse import quote
 
 from django.conf import settings
-from django.db.models import Count, Q, Sum
+from django.db.models import Q, Sum
 from django.db.models.functions import TruncMonth
 from django.utils import timezone
 
 from .utils import inr
 from .models import (
-    D0, CMRAllotment, CMRDelivery, CompanyProfile, Document, Expense, FarmerPayment, LabourPayment,
+    ADV, D0, BuyerAdvance, CMRAllotment, CMRDelivery, CompanyProfile, Document, Expense, FarmerAdvance, FarmerPayment, LabourPayment,
     DailyRate, LabourWork, Machine, MaintenanceLog, MillingBatch, MillingOutput, PaddyPurchase, PaddyVariety,
     Product, Reminder, Sale, SaleItem, StockAdjustment, StockHold, BuyerReceipt, r2, r3,
 )
@@ -33,8 +33,8 @@ def _paddy_moves(as_of=None):
     d = {"date__lte": as_of} if as_of else {}
     return {
         "inward": _by(PaddyPurchase.objects.filter(**d), "variety", "final_weight_kg"),
-        "own": _by(PaddyPurchase.objects.filter(source="PRIVATE", **d), "variety", "final_weight_kg"),
-        "own_amt": _by(PaddyPurchase.objects.filter(source="PRIVATE", **d), "variety", "gross_amount"),
+        "own": _by(PaddyPurchase.objects.filter(source__in=PaddyPurchase.BOUGHT, **d), "variety", "final_weight_kg"),
+        "own_amt": _by(PaddyPurchase.objects.filter(source__in=PaddyPurchase.BOUGHT, **d), "variety", "gross_amount"),
         "milled": _by(MillingBatch.objects.filter(**d), "variety", "paddy_qtl"),
         "own_milled": _by(MillingBatch.objects.filter(cmr_allotment__isnull=True, **d), "variety", "paddy_qtl"),
         "adj": _by(StockAdjustment.objects.filter(variety__isnull=False, **d), "variety", "qty_qtl"),
@@ -73,7 +73,8 @@ def product_stock():
         to_govt, adj = mv["to_govt"].get(p.id, D0), mv["adj"].get(p.id, D0)
         bal = r3(produced - sold - to_govt + adj)
         held = r3(holds.get(p.id) or 0)
-        if produced or sold or to_govt or adj or held:
+        # Every product in use is listed, even at zero, so a new mill sees both broken rice types from day one.
+        if p.active or produced or sold or to_govt or adj or held:
             rows.append({
                 "product": p, "produced": r3(produced), "sold": r3(sold), "to_govt": r3(to_govt),
                 "adjust": r3(adj), "balance": bal, "held": held, "available": r3(bal - held),
@@ -127,7 +128,7 @@ def variety_balance(variety, exclude_batch=None):
 def farmer_dues():
     """Open private purchases with their balance, oldest due first."""
     out = []
-    for p in (PaddyPurchase.objects.filter(source="PRIVATE", status__in=["DUE", "PART"])
+    for p in (PaddyPurchase.objects.filter(source__in=PaddyPurchase.BOUGHT, status__in=["DUE", "PART"])
               .select_related("farmer", "variety").annotate(_paid=Sum("payments__amount")).order_by("due_date", "id")):
         bal = p.balance
         if bal > 0:
@@ -143,6 +144,57 @@ def buyer_dues():
         if bal > 0:
             out.append((s, bal))
     return out
+
+
+def advances_open():
+    """(with farmers, from buyers): advance money not yet adjusted against a slip or invoice."""
+    return (r2(_sum(FarmerAdvance.objects, "amount") - _sum(FarmerPayment.objects.filter(mode=ADV), "amount")),
+            r2(_sum(BuyerAdvance.objects, "amount") - _sum(BuyerReceipt.objects.filter(mode=ADV), "amount")))
+
+
+def money_out(**when):
+    """Real money given to farmers: payments and advances, never counting an advance twice."""
+    return r2(_sum(FarmerPayment.objects.exclude(mode=ADV).filter(**when), "amount")
+              + _sum(FarmerAdvance.objects.filter(**when), "amount"))
+
+
+def money_in(**when):
+    return r2(_sum(BuyerReceipt.objects.exclude(mode=ADV).filter(**when), "amount")
+              + _sum(BuyerAdvance.objects.filter(**when), "amount"))
+
+
+# ---------------------------------------------------------------------------
+# Sales report
+# ---------------------------------------------------------------------------
+def sales_report(start, end):
+    """Everything invoiced between two dates: totals, by product, by buyer, and each invoice."""
+    invoices = list(Sale.objects.filter(date__range=(start, end)).select_related("buyer")
+                    .annotate(_received=Sum("receipts__amount")).order_by("date", "number"))
+    products, qtl_of, buyers = {}, {}, {}
+    for it in SaleItem.objects.filter(sale__date__range=(start, end)).select_related("product"):
+        row = products.setdefault(it.product_id, {"product": it.product, "bags": 0, "qtl": D0, "amount": D0})
+        row["bags"] += it.bags or 0
+        row["qtl"] += it.qty_qtl
+        row["amount"] += it.amount
+        qtl_of[it.sale_id] = qtl_of.get(it.sale_id, D0) + it.qty_qtl
+    for row in products.values():
+        row["avg"] = r2(row["amount"] / row["qtl"]) if row["qtl"] else D0
+    total = {"count": len(invoices), "qtl": D0, "taxable": D0, "tax": D0, "billed": D0, "received": D0, "pending": D0}
+    for sale in invoices:
+        sale.qtl = qtl_of.get(sale.pk, D0)
+        b = buyers.setdefault(sale.buyer_id, {"buyer": sale.buyer, "count": 0, "qtl": D0, "billed": D0,
+                                              "received": D0, "pending": D0})
+        b["count"] += 1
+        for row in (b, total):
+            row["qtl"] += sale.qtl
+            row["billed"] += sale.grand_total
+            row["received"] += sale.received
+            row["pending"] += sale.balance
+        total["taxable"] += sale.taxable_total
+        total["tax"] += sale.tax_total
+    return {"invoices": invoices, "total": total,
+            "products": sorted(products.values(), key=lambda r: -r["amount"]),
+            "buyers": sorted(buyers.values(), key=lambda r: -r["billed"])}
 
 
 # ---------------------------------------------------------------------------
@@ -168,8 +220,12 @@ def profit_and_loss(start, end):
     penalties = _sum(CMRDelivery.objects.filter(result_on__range=(start, end)), "value_cut")
 
     costs = OrderedDict()
-    purchases = PaddyPurchase.objects.filter(date__range=(start, end), source="PRIVATE")
+    purchases = PaddyPurchase.objects.filter(date__range=(start, end), source__in=PaddyPurchase.BOUGHT)
     costs["Paddy purchased"] = r2(_sum(purchases, "gross_amount"))
+    costs["Less: cash cutting"] = -r2(_sum(purchases, "cash_cut_amount"))
+    costs["Less: other cuts"] = -r2(_sum(purchases, "other_charges"))
+    costs["Lorry rent (paddy inward)"] = r2(_sum(purchases, "lorry_rent"))
+    costs["Less: lorry rent cut from farmers"] = -r2(_sum(purchases.filter(lorry_from_farmer=True), "lorry_rent"))
     costs["Broker commission"] = r2(_sum(purchases, "commission"))
     costs["Labour (hamali & wages)"] = r2(_sum(LabourWork.objects.filter(date__range=(start, end)), "amount"))
     hamali_recovered = r2(_sum(purchases, "hamali_charged"))
@@ -202,7 +258,7 @@ def monthly_trend(months=6):
     sales = dict((r["m"].date() if hasattr(r["m"], "date") else r["m"], r["t"]) for r in
                  Sale.objects.filter(date__gte=start).annotate(m=TruncMonth("date")).values("m").annotate(t=Sum("grand_total")))
     buys = dict((r["m"].date() if hasattr(r["m"], "date") else r["m"], r["t"]) for r in
-                PaddyPurchase.objects.filter(date__gte=start, source="PRIVATE").annotate(m=TruncMonth("date"))
+                PaddyPurchase.objects.filter(date__gte=start, source__in=PaddyPurchase.BOUGHT).annotate(m=TruncMonth("date"))
                 .values("m").annotate(t=Sum("gross_amount")))
     out, d = [], start
     for _ in range(months):
@@ -227,6 +283,11 @@ def reminders():
     def add(level, group, title, detail, url, when=None, whatsapp=None):
         items.append({"level": level, "group": group, "title": title, "detail": detail,
                       "url": url, "when": when, "whatsapp": whatsapp})
+
+    from .backups import warning
+    problem = warning(c)
+    if problem:
+        add("red", "Backup", "The second backup copy is not working", problem, "/settings/#backup")
 
     for p in PaddyPurchase.objects.filter(awaiting_tare=True).select_related("farmer", "cmr_allotment"):
         add("red" if p.date < today else "orange", "Empty weight pending",
@@ -328,10 +389,13 @@ def rate_board():
         history, rows = rate_history(field), []
         for item in model.objects.filter(active=True):
             if item.pk not in history:
+                if field == "product" and item.kind == "BROKEN" and history:  # both broken types always have a place
+                    rows.append({"name": item.name, "rate": None})
                 continue
             new, *older = history[item.pk]
             change = new.rate - older[0].rate if older else None
             rows.append({"name": item.name, "rate": new.rate, "date": new.date, "is_today": new.date == today, "auto": new.source == "MARKET", "market_date": new.market_date,
+                         "waiting": new.source == "MARKET" and new.market_date != today,
                          "change": change, "drop": -change if change is not None else None,
                          "spark": _spark([x.rate for x in reversed(history[item.pk])])})
             # An automatic rate counts as live only if the market itself reported today.
@@ -339,10 +403,11 @@ def rate_board():
                 updated = max(updated or new.updated_at, new.updated_at)
         if rows:
             groups.append({"title": title, "te": te, "rows": rows})
-    from .market import market_board
+    from .market import key_for, market_board
     c = CompanyProfile.get()
     return {"groups": groups, "set_today": updated is not None, "updated": updated, "market": market_board(),
-            "connected": bool(c.market_api_key), "place": c.market_place}
+            "connected": bool(key_for(c)), "place": c.market_place,
+            "checked": c.market_checked_at, "market_error": c.market_error}
 
 
 def rates_set_today(field):
@@ -416,6 +481,7 @@ def headline():
     fd = farmer_dues()
     bd = buyer_dues()
     stock = product_stock()
+    advance_farmers, advance_buyers = advances_open()
     pnl = profit_and_loss(month_start, today)
     open_cmr = list(CMRAllotment.objects.filter(status="OPEN"))
     return {
@@ -427,6 +493,7 @@ def headline():
         "to_pay_total": r2(sum((b for _, b in fd), D0)),
         "to_pay_overdue": r2(sum((b for p, b in fd if p.is_overdue), D0)),
         "to_pay_count": len(fd),
+        "advance_farmers": advance_farmers, "advance_buyers": advance_buyers,
         "to_collect_total": r2(sum((b for _, b in bd), D0)),
         "to_collect_overdue": r2(sum((b for s, b in bd if s.is_overdue), D0)),
         "to_collect_count": len(bd),
@@ -440,4 +507,5 @@ def headline():
         "cmr_inspection": CMRDelivery.objects.filter(status__in=["SENT", "INSPECT"]).count(),
         "cmr_rejected": CMRDelivery.objects.filter(status="REJECTED", redeliveries__isnull=True).count(),
         "stock": stock,
+        "stock_max": max((r["balance"] for r in stock), default=0) or 1,
     }

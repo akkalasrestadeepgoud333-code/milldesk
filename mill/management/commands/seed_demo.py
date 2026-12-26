@@ -57,6 +57,23 @@ def set_demo_rates():
             m.DailyRate.objects.create(date=today, rate=item.usual_rate, **{field: item})
 
 
+def add_sortex_to_old_demo():
+    """Demo files made before broken rice was split have no Sortex figures. Give each batch a small Sortex quantity."""
+    sortex = m.Product.objects.filter(name="Broken Rice - Sortex").first()
+    if not sortex or m.MillingOutput.objects.filter(product=sortex).exists():
+        return
+    rnd = random.Random(43)
+    for b in m.MillingBatch.objects.filter(outputs__product__name="Broken Rice - Normal (Milling)").distinct():
+        qty = D(str(round(float(b.paddy_qtl) * rnd.uniform(0.008, 0.015), 2)))
+        if b.total_output_qtl + qty <= b.paddy_qtl:
+            m.MillingOutput.objects.create(batch=b, product=sortex, qty_qtl=qty)
+    if not sortex.usual_rate:
+        m.Product.objects.filter(pk=sortex.pk).update(usual_rate=2700)
+    today = timezone.localdate()
+    for day, rate in ((today - timedelta(days=1), 2650), (today, 2700)):
+        m.DailyRate.objects.get_or_create(date=day, product=sortex, defaults={"rate": rate})
+
+
 class Command(BaseCommand):
     help = "Fill the DEMO database with sample data. Refuses to touch the real database."
 
@@ -65,6 +82,7 @@ class Command(BaseCommand):
             raise CommandError("Demo data goes only into the demo database. Run with MILLDESK_DB=demo (use demo.bat).")
         if m.PaddyPurchase.objects.exists():
             use_dummy_numbers()
+            add_sortex_to_old_demo()
             set_demo_rates()
             self.stdout.write("Demo data already present.")
             return
@@ -89,7 +107,8 @@ class Command(BaseCommand):
                  "Jai Sriram": 3900, "MTU 1010": 2600}
         for name, rate in rates.items():
             m.PaddyVariety.objects.filter(name=name).update(usual_rate=rate)
-        sell = {"RNR Rice": 5430, "Sona Masuri Rice": 5200, "Boiled Rice": 4600, "Broken Rice (Nooka)": 2400,
+        sell = {"RNR Rice": 5430, "Sona Masuri Rice": 5200, "Boiled Rice": 4600, "Broken Rice - Normal (Milling)": 2400,
+                "Broken Rice - Sortex": 2700,
                 "Rice Bran (Tavudu)": 2100, "Rice Husk (Ooka)": 480, "Rejection Rice / Kanki": 1700}
         for name, rate in sell.items():
             m.Product.objects.filter(name=name).update(usual_rate=rate)
@@ -134,9 +153,12 @@ class Command(BaseCommand):
             b = m.MillingBatch.objects.create(date=day, variety=variety[vname], rice_type=rice_type, paddy_qtl=D(qtl),
                                               cmr_allotment=allot, machine_hours=D(rnd.randint(14, 20)),
                                               power_units=D(qtl * rnd.randint(38, 46) // 10), created_by=admin)
-            parts = [(rice_product, rnd.uniform(0.655, 0.69)), ("Broken Rice (Nooka)", rnd.uniform(0.035, 0.055)),
-                     ("Rice Bran (Tavudu)", rnd.uniform(0.07, 0.08)), ("Rice Husk (Ooka)", rnd.uniform(0.2, 0.215)),
+            parts = [(rice_product, rnd.uniform(0.655, 0.69)), ("Broken Rice - Normal (Milling)", rnd.uniform(0.025, 0.04)),
+                     ("Broken Rice - Sortex", rnd.uniform(0.008, 0.015)),
+                     ("Rice Bran (Tavudu)", rnd.uniform(0.07, 0.08)),
                      ("Rejection Rice / Kanki", rnd.uniform(0.005, 0.01))]
+            # Husk is what remains after a small milling loss, so a batch never adds up to more than its paddy.
+            parts.append(("Rice Husk (Ooka)", 1 - sum(frac for _, frac in parts) - rnd.uniform(0.005, 0.015)))
             for name, frac in parts:
                 m.MillingOutput.objects.create(batch=b, product=product[name], qty_qtl=D(str(round(qtl * frac, 2))))
 
@@ -217,7 +239,8 @@ class Command(BaseCommand):
                                             created_by=admin)
             if d % 7 == 6:
                 for pname, kind in (("Rice Husk (Ooka)", "HUSK"), ("Rice Bran (Tavudu)", "BRAN"),
-                                    ("Broken Rice (Nooka)", "TRADER"), ("Rejection Rice / Kanki", "TRADER")):
+                                    ("Broken Rice - Normal (Milling)", "TRADER"),
+                                    ("Broken Rice - Sortex", "TRADER"), ("Rejection Rice / Kanki", "TRADER")):
                     have = product_balance(product[pname])
                     if have > 20:
                         b = next(x for x in buyers if x.kind == kind)
@@ -227,14 +250,15 @@ class Command(BaseCommand):
                                                   qty_qtl=(have * D("0.9")).quantize(D("1")))
                         s.recalc()
 
-        for p in m.PaddyPurchase.objects.filter(source="PRIVATE", due_date__lt=today):
+        account = m.MillAccount.objects.create(name="DEMO BANK", holder=c.name, bank_name="DEMO BANK", account_no="000000000000")
+        for p in m.PaddyPurchase.objects.filter(source__in=m.PaddyPurchase.BOUGHT, due_date__lt=today):
             if rnd.random() < 0.94:
                 m.FarmerPayment.objects.create(purchase=p, date=p.due_date + timedelta(days=rnd.choice([0, 0, 1, 2])),
-                                               amount=p.net_payable, mode="NEFT",
+                                               amount=p.net_payable, mode="NEFT", from_account=account,
                                                reference=f"SBIN{rnd.randint(10**11, 10**12)}", created_by=admin)
         for s in m.Sale.objects.filter(due_date__lt=today):
             if rnd.random() < 0.9:
-                m.BuyerReceipt.objects.create(sale=s, date=s.due_date, amount=s.grand_total, mode="NEFT",
+                m.BuyerReceipt.objects.create(sale=s, date=s.due_date, amount=s.grand_total, mode="NEFT", to_account=account,
                                               reference=f"UTR{rnd.randint(10**9, 10**10)}", created_by=admin)
 
         # Hold some rice for a price rise

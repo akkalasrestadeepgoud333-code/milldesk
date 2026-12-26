@@ -13,13 +13,23 @@
 <div class="stats">
   <div class="stat"><div class="stat-label">Cash paid out</div><div class="stat-value">₹{{ cash_out|inr0 }}</div></div>
   <div class="stat"><div class="stat-label">Cash received</div><div class="stat-value">₹{{ cash_in|inr0 }}</div></div>
+  {% if lorry_total %}<div class="stat"><div class="stat-label">Lorry rent on slips</div><div class="stat-value">₹{{ lorry_total|inr0 }}</div><div class="stat-note">not counted in cash paid out</div></div>{% endif %}
 </div>
 <div class="grid grid-2">
   {% if purchases %}<section class="card card-flush"><div class="card-head"><h2>Paddy inward</h2></div><div class="table-wrap" style="margin-top:var(--space-2)"><table class="data"><tbody>
     {% for p in purchases %}<tr class="link" data-href="{{ p.get_absolute_url }}"><td><a class="row-link" href="{{ p.get_absolute_url }}">{{ p.number }}</a></td><td>{% if p.farmer %}{{ p.farmer.name }}{% else %}CMR{% endif %}</td><td>{{ p.variety }}</td><td class="qtl">{{ p.final_qtl|qtl }} qtl</td><td class="money">₹{{ p.net_payable|inr0 }}</td></tr>{% endfor %}
   </tbody></table></div></section>{% endif %}
   {% if payments %}<section class="card card-flush"><div class="card-head"><h2>Paid to farmers</h2></div><div class="table-wrap" style="margin-top:var(--space-2)"><table class="data"><tbody>
-    {% for pay in payments %}<tr><td>{{ pay.purchase.farmer.name }}</td><td>{{ pay.purchase.number }}</td><td>{{ pay.get_mode_display }}</td><td class="money">₹{{ pay.amount|inr0 }}</td></tr>{% endfor %}
+    {% for pay in payments %}<tr><td>{{ pay.purchase.farmer.name }}</td><td>{{ pay.purchase.number }}</td><td>{{ pay.get_mode_display }}{% if pay.from_account %}<div class="small muted">from {{ pay.from_account }}</div>{% endif %}</td><td class="money">₹{{ pay.amount|inr0 }}</td></tr>{% endfor %}
+  </tbody></table></div></section>{% endif %}
+  {% if advances %}<section class="card card-flush"><div class="card-head"><h2>Advances to farmers</h2></div><div class="table-wrap" style="margin-top:var(--space-2)"><table class="data"><tbody>
+    {% for a in advances %}<tr><td>{{ a.farmer.name }}</td><td>{{ a.get_mode_display }}{% if a.from_account %}<div class="small muted">from {{ a.from_account }}</div>{% endif %}</td><td class="money">₹{{ a.amount|inr0 }}</td></tr>{% endfor %}
+  </tbody></table></div></section>{% endif %}
+  {% if buyer_advances %}<section class="card card-flush"><div class="card-head"><h2>Advances from buyers</h2></div><div class="table-wrap" style="margin-top:var(--space-2)"><table class="data"><tbody>
+    {% for a in buyer_advances %}<tr><td>{{ a.buyer.name }}</td><td>{{ a.get_mode_display }}{% if a.to_account %}<div class="small muted">in {{ a.to_account }}</div>{% endif %}</td><td class="money">₹{{ a.amount|inr0 }}</td></tr>{% endfor %}
+  </tbody></table></div></section>{% endif %}
+  {% if lorries %}<section class="card card-flush"><div class="card-head"><h2>Lorry rent</h2></div><div class="table-wrap" style="margin-top:var(--space-2)"><table class="data"><tbody>
+    {% for p in lorries %}<tr><td><a href="{{ p.get_absolute_url }}">{{ p.number }}</a></td><td>{{ p.vehicle_no }}</td><td>{% if p.lorry_from_farmer %}Cut from farmer{% else %}Mill bears{% endif %}</td><td class="money">₹{{ p.lorry_rent|inr0 }}</td></tr>{% endfor %}
   </tbody></table></div></section>{% endif %}
   {% if sales %}<section class="card card-flush"><div class="card-head"><h2>Invoices</h2></div><div class="table-wrap" style="margin-top:var(--space-2)"><table class="data"><tbody>
     {% for sl in sales %}<tr class="link" data-href="{{ sl.get_absolute_url }}"><td><a class="row-link" href="{{ sl.get_absolute_url }}">No. {{ sl.number }}</a></td><td>{{ sl.buyer.name }}</td><td class="money">₹{{ sl.grand_total|inr0 }}</td></tr>{% endfor %}
@@ -40,6 +50,6 @@
     {% for w in labour %}<tr><td>{{ w.labourer.name }}</td><td>{{ w.get_work_display }}</td><td class="r">{% if w.bags %}{{ w.bags }} bags{% else %}{{ w.days }} d{% endif %}</td><td class="money">₹{{ w.amount|inr0 }}</td></tr>{% endfor %}
   </tbody></table></div></section>{% endif %}
 </div>
-{% if not purchases and not payments and not sales and not receipts and not batches and not expenses and not labour and not deliveries %}
+{% if not purchases and not payments and not sales and not receipts and not batches and not expenses and not advances and not buyer_advances and not labour and not deliveries %}
 <div class="card empty"><strong>Nothing recorded</strong>No entries on this day.</div>{% endif %}
 {% endblock %}

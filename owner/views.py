@@ -1,7 +1,6 @@
 """Owner app: a calm, read-only, phone-first summary. No forms, no jargon, Telugu + English labels."""
 from datetime import timedelta
 
-from django.db.models import Sum
 from django.shortcuts import render
 from django.utils import timezone
 
@@ -32,8 +31,9 @@ def money(request):
         "pay_later": sum((b for p, b in fd if p.due_date and p.due_date > week), 0),
         "collect": bd[:30],
         "to_pay": sum((b for _, b in fd), 0), "to_collect": sum((b for _, b in bd), 0),
-        "paid_month": m.FarmerPayment.objects.filter(date__gte=today.replace(day=1)).aggregate(x=Sum("amount"))["x"] or 0,
-        "received_month": m.BuyerReceipt.objects.filter(date__gte=today.replace(day=1)).aggregate(x=Sum("amount"))["x"] or 0,
+        "paid_month": s.money_out(date__gte=today.replace(day=1)),
+        "received_month": s.money_in(date__gte=today.replace(day=1)),
+        "advances": s.advances_open(),
     })
 
 

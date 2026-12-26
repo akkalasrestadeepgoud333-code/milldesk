@@ -5,6 +5,8 @@
 <div class="tiles">
   <div class="tile"><span class="tile-label">To pay farmers<span class="te">రైతులకు ఇవ్వాలి</span></span><div class="tile-value">₹{{ to_pay|short }}</div><div class="tile-note">Paid ₹{{ paid_month|short }} this month</div></div>
   <div class="tile"><span class="tile-label">To collect<span class="te">రావాల్సింది</span></span><div class="tile-value">₹{{ to_collect|short }}</div><div class="tile-note">Got ₹{{ received_month|short }} this month</div></div>
+  <div class="tile"><span class="tile-label">Advance with farmers<span class="te">రైతులకు ఇచ్చిన అడ్వాన్స్</span></span><div class="tile-value">₹{{ advances.0|short }}</div><div class="tile-note">Not yet cut from a slip</div></div>
+  <div class="tile"><span class="tile-label">Advance from buyers<span class="te">కొనుగోలుదారుల అడ్వాన్స్</span></span><div class="tile-value">₹{{ advances.1|short }}</div><div class="tile-note">Not yet cut from an invoice</div></div>
 </div>
 
 <h2 class="o-section">FARMERS — LATE · గడువు దాటింది</h2>

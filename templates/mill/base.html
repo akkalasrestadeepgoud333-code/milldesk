@@ -9,6 +9,9 @@
 <link rel="stylesheet" href="{% static 'css/app.css' %}">
 <link rel="stylesheet" href="{% static 'css/rates.css' %}">
 <link rel="stylesheet" href="{% static 'css/polish.css' %}">
+<link rel="stylesheet" href="{% static 'css/scene.css' %}">
+<script>try{const t=localStorage.getItem('theme');if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
+
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%231a7f45'/%3E%3Cpath d='M9 23 21 11M11 16l2-2 2 2-2 2zM15 12l2-2 2 2-2 2z' stroke='white' stroke-width='2' fill='none' stroke-linecap='round'/%3E%3C/svg%3E">
 {% block head %}{% endblock %}
 </head>
@@ -33,8 +36,9 @@
 
       <div class="nav-label">Paddy</div>
       <a href="{% url 'purchases_list' %}" {% current '/purchases/' %}>{% icon 'truck' 18 %} Paddy inward</a>
-      <a href="{% url 'farmers_list' %}" {% current '/farmers/' %}>{% icon 'users' 18 %} Farmers</a>
+      <a href="{% url 'farmers_list' %}" {% current '/farmers/' %}>{% icon 'users' 18 %} Farmers &amp; traders</a>
       <a href="{% url 'payment_run' %}" {% current '/payments/' %}>{% icon 'wallet' 18 %} Farmer payments</a>
+      <a href="{% url 'advances_list' %}" {% current '/advances/' '/buyer-advances/' %}>{% icon 'banknote' 18 %} Advances</a>
       <a href="{% url 'milling_list' %}" {% current '/milling/' %}>{% icon 'factory' 18 %} Milling</a>
 
       <div class="nav-label">Govt CMR</div>
@@ -43,6 +47,7 @@
 
       <div class="nav-label">Sales &amp; stock</div>
       <a href="{% url 'sales_list' %}" {% current '/sales/' %}>{% icon 'receipt' 18 %} Invoices</a>
+      <a href="{% url 'sales_report' %}" {% current '/sales-report/' %}>{% icon 'chart' 18 %} Sales report</a>
       <a href="{% url 'buyers_list' %}" {% current '/buyers/' %}>{% icon 'store' 18 %} Buyers</a>
       <a href="{% url 'stock' %}" {% current '/stock/' %}>{% icon 'boxes' 18 %} Stock</a>
 
@@ -57,10 +62,11 @@
       <a href="{% url 'reports' %}" {% current '/reports/' %}>{% icon 'chart' 18 %} Profit &amp; reports</a>
       <a href="/database/">{% icon 'database' 18 %} Database</a>
       <a href="{% url 'owner_home' %}">{% icon 'home' 18 %} Owner app</a>
-      <a href="{% url 'settings' %}" {% current '/settings/' '/varieties/' '/products/' '/brokers/' %}>{% icon 'settings' 18 %} Settings</a>
+      <a href="{% url 'settings' %}" {% current '/settings/' '/varieties/' '/products/' '/brokers/' '/accounts/' %}>{% icon 'settings' 18 %} Settings</a>
       {% endif %}
     </div>
     <div class="sidebar-foot">
+      {% include "mill/_theme.html" %}
       <div class="user-line">
         <span><strong>{{ user.first_name|default:user.username }}</strong><br><span class="muted">{{ role }}</span></span>
         <form method="post" action="{% url 'logout' %}">{% csrf_token %}
@@ -105,6 +111,7 @@
   }));
 </script>
 <script src="{% static 'js/lookup.js' %}"></script>
+<script src="{% static 'js/suggest.js' %}"></script>
 <script>
   // Press "/" anywhere to jump to search (like most web apps).
   document.addEventListener('keydown', e => {

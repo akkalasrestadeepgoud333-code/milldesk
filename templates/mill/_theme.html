@@ -1,0 +1,9 @@
+<div class="theme" role="group" aria-label="Appearance"><button type="button" data-set="">Auto</button><button type="button" data-set="light">Light</button><button type="button" data-set="dark">Dark</button></div>
+<script>
+  (() => { const root = document.documentElement, all = document.querySelectorAll('.theme button');
+    const show = () => all.forEach(b => b.setAttribute('aria-pressed', (root.dataset.theme || '') === b.dataset.set));
+    all.forEach(b => b.addEventListener('click', () => {
+      if (b.dataset.set) root.dataset.theme = b.dataset.set; else delete root.dataset.theme;
+      try { b.dataset.set ? localStorage.setItem('theme', b.dataset.set) : localStorage.removeItem('theme'); } catch (e) {}
+      show(); })); show(); })();
+</script>

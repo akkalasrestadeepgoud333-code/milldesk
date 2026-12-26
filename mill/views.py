@@ -173,17 +173,22 @@ def reminder_done(request, pk):
 # ---------------------------------------------------------------------------
 # Farmers
 # ---------------------------------------------------------------------------
+def _advances_of(party):
+    rows = list(party.advances.all())
+    return {"advances": rows, "advance_left": sum((a.left for a in rows), Decimal(0))}
+
+
 @staff_view
 def farmer_detail(request, pk):
     farmer = get_object_or_404(m.Farmer, pk=pk)
     purchases = farmer.purchases.select_related("variety").prefetch_related("payments")
-    payments = m.FarmerPayment.objects.filter(purchase__farmer=farmer).select_related("purchase")
+    payments = m.FarmerPayment.objects.filter(purchase__farmer=farmer).select_related("purchase", "from_account")
     totals = purchases.aggregate(kg=Sum("final_weight_kg"), amt=Sum("net_payable"))
     paid = payments.aggregate(s=Sum("amount"))["s"] or 0
     return render(request, "mill/farmer_detail.html", {
         "farmer": farmer, "purchases": purchases, "payments": payments[:50],
         "total_qtl": (totals["kg"] or 0) / 100, "total_amount": totals["amt"] or 0, "paid": paid,
-        "balance": (totals["amt"] or 0) - paid,
+        "balance": (totals["amt"] or 0) - paid, **_advances_of(farmer),
         "documents": m.Document.objects.filter(farmer=farmer),
     })
 
@@ -191,48 +196,119 @@ def farmer_detail(request, pk):
 # ---------------------------------------------------------------------------
 # Paddy purchases (inward)
 # ---------------------------------------------------------------------------
+def _advance_free(party, bill=None):
+    """Advance that can be cut here: what this farmer (or buyer) still has, plus what this slip (or invoice) already used."""
+    if not party:
+        return Decimal(0)
+    kind = "farmer" if isinstance(party, m.Farmer) else "buyer"
+    mine = bill.advance_used if bill and type(bill).objects.filter(pk=bill.pk, **{kind: party}).exists() else Decimal(0)
+    return _advances_of(party)["advance_left"] + mine
+
+
+def _check_advance(form, party, most=None):
+    """Nobody can cut more advance than was given. Cutting all of it is the same as leaving it automatic."""
+    bill = form.instance
+    if bill.advance_cut is None:
+        return True
+    free = _advance_free(party, bill)
+    if bill.advance_cut > free:
+        form.add_error("advance_cut", f"Only ₹{inr(free)} of advance is left. Type that or less.")
+        return False
+    if bill.advance_cut >= (free if most is None else min(free, most)):
+        bill.advance_cut = None
+    return True
+
+
+def _check_amounts(form, pay_form):
+    """Cuts can't be more than the paddy is worth, and nobody is paid more than the balance."""
+    p = form.instance
+    if not p.bought:
+        return True
+    if p.awaiting_tare:
+        if pay_form:
+            pay_form.add_error("amount", "Enter the empty weight first. To give money now, use Advances → Give advance.")
+        return not pay_form
+    p.calculate()
+    if p.net_payable < 0:
+        form.add_error(None, f"The cuts add up to ₹{inr(p.total_cuts)}, more than the paddy value ₹{inr(p.gross_amount)}. "
+                             "Check cash cutting, hamali, lorry rent and other cuts.")
+        return False
+    if not _check_advance(form, p.farmer, p.net_payable - p.real_paid):
+        return False
+    if pay_form:
+        cut = _advance_free(p.farmer, p) if p.advance_cut is None else p.advance_cut
+        limit = max(p.net_payable - cut, Decimal(0))
+        if pay_form.cleaned_data["amount"] > limit:
+            pay_form.add_error("amount", f"Only ₹{inr(limit)} is left to pay on this slip after cuts and advance.")
+            return False
+    return True
+
+
 @staff_view
 def purchase_form(request, pk=None):
     obj = get_object_or_404(m.PaddyPurchase, pk=pk) if pk else None
-    if obj and obj.payments.exists() and role_of(request.user) != "Manager":
+    if obj and obj.payments.exclude(mode=m.ADV).exists() and role_of(request.user) != "Manager":
         messages.error(request, "Payments are recorded on this slip. Only a manager can change it now.")
         return redirect(obj)
     initial = {}
     if not obj and request.GET.get("farmer"):
         initial["farmer"] = request.GET["farmer"]
+        if m.Farmer.objects.filter(pk=request.GET["farmer"] if request.GET["farmer"].isdigit() else 0, kind="TRADER").exists():
+            initial["source"] = "TRADER"
+    can_pay = not obj or obj.awaiting_tare
     form = f.PurchaseForm(request.POST or None, instance=obj, initial=initial)
-    if request.method == "POST" and form.is_valid():
+    pay_form = f.PayNowForm() if can_pay else None
+    ok = request.method == "POST" and form.is_valid()
+    if request.method == "POST" and can_pay and request.POST.get("pay-amount", "").strip() \
+            and request.POST.get("source") != "CMR":
+        pay_form = f.PayNowForm(request.POST, farmer=form.cleaned_data.get("farmer"))
+        ok = pay_form.is_valid() and ok
+    paying = pay_form is not None and pay_form.is_bound
+    if ok:
+        ok = _check_amounts(form, pay_form if paying else None)
+    if ok:
         with transaction.atomic():
             new_farmer = form.save_new_farmer(request.user)
             p = _creator(form.save(commit=False), request)
             p.save()
+            if paying:
+                pay = _creator(pay_form.save(commit=False), request)
+                pay.purchase, pay.date = p, max(p.date, timezone.localdate()) if obj else p.date
+                pay.save()
             if request.POST.get("add_hamali") and p.bags and not obj:
                 gang = m.Labourer.objects.filter(active=True, pay_type="HAMALI").first()
                 if gang:
                     m.LabourWork.objects.create(labourer=gang, work="UNLOAD", bags=p.bags, purchase=p, date=p.date,
                                                 created_by=request.user)
         if new_farmer:
-            messages.info(request, f"Added new farmer {new_farmer.name} ({new_farmer.code}). "
+            messages.info(request, f"Added new {p.party.lower()} {new_farmer.name} ({new_farmer.code}). "
                                    "Add their bank details before the payment date.")
         if p.awaiting_tare:
             messages.success(request, f"Saved slip {p.number} with the loaded weight. After unloading, open it and "
                                       "enter the empty weight to finish the slip.")
             return redirect(p)
-        messages.success(request, f"Saved slip {p.number}: {p.final_qtl} qtl, ₹{inr(p.net_payable)} payable.")
+        text = f"Saved slip {p.number}: {p.final_qtl} qtl, ₹{inr(p.net_payable)} payable."
+        if p.bought and p.paid_amount:
+            text += (f" Advance cut ₹{inr(p.advance_used)}." if p.advance_used else "") + \
+                    (f" Paid now ₹{inr(pay.amount)}." if paying else "") + f" Balance ₹{inr(p.balance)}."
+        messages.success(request, text)
         if request.POST.get("print"):
             return redirect("purchase_slip", pk=p.pk)
         return redirect(p)
     c = m.CompanyProfile.get()
+    fid = str(form["farmer"].value() or "")
+    farmer = m.Farmer.objects.filter(pk=fid).first() if fid.isdigit() else None
     # Rates change every day: suggest today's rate, else the latest slip of each variety, else the usual rate.
     announced = s.rates_set_today("variety")
     latest = {}
-    for vid, rate in (m.PaddyPurchase.objects.filter(source="PRIVATE", rate_per_qtl__gt=0)
+    for vid, rate in (m.PaddyPurchase.objects.filter(source__in=m.PaddyPurchase.BOUGHT, rate_per_qtl__gt=0)
                       .order_by("-date", "-id").values_list("variety_id", "rate_per_qtl")[:500]):
         latest.setdefault(vid, rate)
     rates = {v.pk: str(announced.get(v.pk) or latest.get(v.pk) or v.usual_rate or "") for v in m.PaddyVariety.objects.all()}
     commissions = {b.pk: str(b.commission_per_qtl) for b in m.Broker.objects.all()}
     return render(request, "mill/purchase_form.html", {
-        "form": form, "obj": obj, "company": c, "rates": rates, "commissions": commissions,
+        "form": form, "obj": obj, "company": c, "rates": rates, "commissions": commissions, "pay_form": pay_form,
+        "advance": str(_advance_free(farmer, obj)),
         "has_gang": m.Labourer.objects.filter(active=True, pay_type="HAMALI").exists(),
     })
 
@@ -241,10 +317,11 @@ def purchase_form(request, pk=None):
 def purchase_detail(request, pk):
     p = get_object_or_404(m.PaddyPurchase.objects.select_related("farmer", "variety", "broker", "cmr_allotment"), pk=pk)
     wa = None
-    if p.farmer and p.source == "PRIVATE" and p.balance > 0:
+    if p.farmer and p.bought and p.balance > 0:
         wa = s.whatsapp_link(p.farmer.phone, s.farmer_due_message(p, p.balance))
     return render(request, "mill/purchase_detail.html", {
-        "p": p, "payments": p.payments.all(), "whatsapp": wa,
+        "p": p, "payments": p.payments.select_related("from_account"), "whatsapp": wa,
+        "advance_left": _advances_of(p.farmer)["advance_left"] if p.farmer else 0,
         "labour": p.labourwork_set.select_related("labourer"),
     })
 
@@ -255,12 +332,14 @@ def purchase_slip(request, pk):
     if p.awaiting_tare:
         messages.error(request, "Enter the empty weight first. The slip prints once the final weight is known.")
         return redirect("purchases_edit", pk=p.pk)
-    return render(request, "mill/print_purchase.html", {"p": p, "copies": ["Farmer copy", "Office copy"]})
+    return render(request, "mill/print_purchase.html", {"p": p, "payments": p.payments.select_related("from_account").order_by("date", "id"),
+                                                               "advance_left": _advances_of(p.farmer)["advance_left"] if p.farmer else 0,
+                                                               "copies": [f"{p.party} copy", "Office copy"]})
 
 
 @staff_view
 def purchase_pay(request, pk):
-    p = get_object_or_404(m.PaddyPurchase, pk=pk, source="PRIVATE")
+    p = get_object_or_404(m.PaddyPurchase, pk=pk, source__in=m.PaddyPurchase.BOUGHT)
     if p.awaiting_tare:
         messages.error(request, "This truck's empty weight is not entered yet, so the amount is not final.")
         return redirect(p)
@@ -370,19 +449,68 @@ def farmer_pay(request, pk):
     })
 
 
+@staff_view
+def advance_new(request, kind):
+    """Give an advance to a farmer, or take one from a buyer."""
+    form_cls, model = (f.FarmerAdvanceForm, m.Farmer) if kind == "farmer" else (f.BuyerAdvanceForm, m.Buyer)
+    form = form_cls(request.POST or None, initial={kind: request.GET.get(kind)})
+    if request.method == "POST" and form.is_valid():
+        a = _creator(form.save(commit=False), request)
+        a.save()
+        party = getattr(a, kind)
+        text = f"Saved advance of ₹{inr(a.amount)} {'to' if kind == 'farmer' else 'from'} {party.name}."
+        if a.used:
+            text += f" ₹{inr(a.used)} was adjusted against pending {'slips' if kind == 'farmer' else 'invoices'}."
+        if a.left:
+            text += f" ₹{inr(a.left)} will be cut from the next {'slip' if kind == 'farmer' else 'invoice'}."
+        messages.success(request, text)
+        return redirect(party)
+    return render(request, "mill/form.html", {
+        "form": form, "title": "Give advance to farmer" if kind == "farmer" else "Take advance from buyer",
+        "back": "/advances/" if kind == "farmer" else "/buyer-advances/",
+        "intro": "It is cut from their slips by itself, the pending ones first." if kind == "farmer"
+        else "It is cut from their invoices by itself, the pending ones first."})
+
+
 # ---------------------------------------------------------------------------
 # Sales
 # ---------------------------------------------------------------------------
 @staff_view
+def sales_report(request):
+    start, end = _month_range(request)
+    r = s.sales_report(start, end)
+    if request.GET.get("export") == "csv":
+        from .crud import csv_text
+        resp = HttpResponse(content_type="text/csv; charset=utf-8")
+        resp["Content-Disposition"] = f'attachment; filename="sales-report-{start:%Y%m%d}-{end:%Y%m%d}.csv"'
+        resp.write("\ufeff")
+        w = csv.writer(resp)
+        w.writerow(["Invoice", "Date", "Buyer", "GSTIN", "Quintals", "Taxable", "GST", "Total", "Received", "Pending"])
+        for x in r["invoices"]:
+            w.writerow([x.number, f"{x.date:%d-%m-%Y}", csv_text(x.buyer.name), csv_text(x.buyer.gstin), x.qtl, x.taxable_total,
+                        x.tax_total, x.grand_total, x.received, x.balance])
+        return resp
+    today = timezone.localdate()
+    month = today.replace(day=1)
+    last_end = month - timedelta(days=1)
+    fy = date(today.year if today.month >= 4 else today.year - 1, 4, 1)
+    presets = [{"label": label, "from": a, "to": b, "on": (a, b) == (start, end)} for label, a, b in (
+        ("Today", today, today), ("This month", month, today), ("Last month", last_end.replace(day=1), last_end),
+        ("This year", fy, today))]
+    return render(request, "mill/sales_report.html", {"r": r, "start": start, "end": end, "presets": presets})
+
+
+@staff_view
 def sale_form(request, pk=None):
     obj = get_object_or_404(m.Sale, pk=pk) if pk else None
-    if obj and obj.receipts.exists() and role_of(request.user) != "Manager":
+    if obj and obj.receipts.exclude(mode=m.ADV).exists() and role_of(request.user) != "Manager":
         messages.error(request, "Payment is recorded on this invoice. Only a manager can change it now.")
         return redirect(obj)
     initial = {"buyer": request.GET.get("buyer")} if not obj and request.GET.get("buyer") else {}
     form = f.SaleForm(request.POST or None, instance=obj, initial=initial)
     formset = f.SaleItemFormSet(request.POST or None, instance=obj or m.Sale(), prefix="items")
-    if request.method == "POST" and form.is_valid() and formset.is_valid():
+    if request.method == "POST" and form.is_valid() and formset.is_valid() \
+            and _check_advance(form, form.cleaned_data.get("buyer")):
         with transaction.atomic():
             new_buyer = form.save_new_buyer(request.user)
             sale = _creator(form.save(commit=False), request)
@@ -396,7 +524,8 @@ def sale_form(request, pk=None):
                 if gang:
                     m.LabourWork.objects.create(labourer=gang, work="LOAD", bags=bags, sale=sale, date=sale.date,
                                                 created_by=request.user)
-        messages.success(request, f"Saved invoice {sale.number} for ₹{inr(sale.grand_total)}.")
+        messages.success(request, f"Saved invoice {sale.number} for ₹{inr(sale.grand_total)}."
+                         + (f" Advance cut ₹{inr(sale.advance_used)}. Balance ₹{inr(sale.balance)}." if sale.advance_used else ""))
         if new_buyer:
             messages.info(request, f"Added new buyer {new_buyer.name}. Complete their address on the buyer page "
                                    "so it prints on the next invoice.")
@@ -407,11 +536,14 @@ def sale_form(request, pk=None):
     latest = {}
     for pid, rate in m.SaleItem.objects.order_by("-sale__date", "-id").values_list("product_id", "rate_per_qtl")[:500]:
         latest.setdefault(pid, rate)
+    bid = str(form["buyer"].value() or "")
+    buyer = m.Buyer.objects.filter(pk=bid).first() if bid.isdigit() else None
     announced = s.rates_set_today("product")
     products = {p.pk: {"rate": str(announced.get(p.pk) or latest.get(p.pk) or p.usual_rate or ""), "gst": str(p.gst_rate),
                        "stock": str(s.product_balance(p, exclude_sale=obj))}
                 for p in m.Product.objects.filter(active=True)}
     return render(request, "mill/sale_form.html", {"form": form, "formset": formset, "obj": obj, "products": products,
+                                                   "advance": str(_advance_free(buyer, obj)),
                                                    "has_gang": m.Labourer.objects.filter(active=True, pay_type="HAMALI").exists()})
 
 
@@ -422,7 +554,7 @@ def sale_detail(request, pk):
     if sale.balance > 0 and sale.buyer.phone:
         wa = s.whatsapp_link(sale.buyer.phone, s.buyer_due_message(sale, sale.balance))
     return render(request, "mill/sale_detail.html", {
-        "sale": sale, "items": sale.items.select_related("product"), "receipts": sale.receipts.all(), "whatsapp": wa,
+        "sale": sale, "items": sale.items.select_related("product"), "receipts": sale.receipts.select_related("to_account"), "whatsapp": wa,
     })
 
 
@@ -467,7 +599,7 @@ def buyer_detail(request, pk):
     received = m.BuyerReceipt.objects.filter(sale__buyer=buyer).aggregate(s=Sum("amount"))["s"] or 0
     return render(request, "mill/buyer_detail.html", {
         "buyer": buyer, "sales": sales[:100], "billed": billed, "received": received,
-        "balance": billed - received + buyer.opening_balance,
+        "balance": billed - received + buyer.opening_balance, **_advances_of(buyer),
         "receipts": m.BuyerReceipt.objects.filter(sale__buyer=buyer).select_related("sale")[:50],
     })
 
@@ -485,7 +617,7 @@ def batch_form(request, pk=None):
         defaults, seen = [], set()
         rank = {"RICE": 0, "BROKEN": 1, "BRAN": 2, "HUSK": 3, "REJECT": 4}
         for p in sorted(m.Product.objects.filter(active=True).exclude(kind="OTHER"), key=lambda p: (rank[p.kind], p.name)):
-            if p.kind not in seen:
+            if p.kind not in seen or p.kind == "BROKEN":  # Sortex and normal broken are weighed separately
                 seen.add(p.kind)
                 defaults.append(p.pk)
         from django.forms import inlineformset_factory
@@ -673,16 +805,23 @@ def reports(request):
     batches = (m.MillingBatch.objects.filter(date__range=(start, end)).select_related("variety")
                .prefetch_related("outputs__product"))
     by_variety = {}
+    broken_types = [p.name.replace("Broken Rice - ", "") for p in m.Product.objects.filter(kind="BROKEN", active=True)]
     for b in batches:
         row = by_variety.setdefault(b.variety.name, {"paddy": Decimal(0), "rice": Decimal(0), "broken": Decimal(0),
-                                                     "bran": Decimal(0), "husk": Decimal(0), "batches": 0})
+                                                     "bran": Decimal(0), "husk": Decimal(0), "batches": 0,
+                                                     "types": dict.fromkeys(broken_types, Decimal(0))})
         row["paddy"] += b.paddy_qtl
         row["batches"] += 1
         for k in ("RICE", "BROKEN", "BRAN", "HUSK"):
             row[k.lower()] += b.kind_qtl(k)
+        for o in b.outputs.all():
+            if o.product.kind == "BROKEN":
+                name = o.product.name.replace("Broken Rice - ", "")
+                row["types"][name] = row["types"].get(name, Decimal(0)) + o.qty_qtl
     for row in by_variety.values():
         p = row["paddy"] or 1
         row.update({k + "_pct": round(row[k] / p * 100, 2) for k in ("rice", "broken", "bran", "husk")})
+        row["types"] = [(name, round(q / p * 100, 2)) for name, q in row["types"].items()]
     return render(request, "mill/reports.html", {
         "pnl": pnl, "start": start, "end": end, "by_variety": by_variety,
         "trend": s.monthly_trend(12),
@@ -700,17 +839,21 @@ def daybook(request):
     return render(request, "mill/daybook.html", {
         "day": day, "prev": day - timedelta(days=1), "next": day + timedelta(days=1),
         "purchases": m.PaddyPurchase.objects.filter(date=day).select_related("farmer", "variety", "cmr_allotment"),
-        "payments": m.FarmerPayment.objects.filter(date=day).select_related("purchase__farmer"),
+        "payments": m.FarmerPayment.objects.filter(date=day).exclude(mode=m.ADV).select_related("purchase__farmer", "from_account"),
+        "advances": m.FarmerAdvance.objects.filter(date=day).select_related("farmer", "from_account"),
+        "buyer_advances": m.BuyerAdvance.objects.filter(date=day).select_related("buyer", "to_account"),
+        "lorries": m.PaddyPurchase.objects.filter(date=day, lorry_rent__gt=0).select_related("farmer"),
+        "lorry_total": m.PaddyPurchase.objects.filter(date=day).aggregate(s=Sum("lorry_rent"))["s"] or 0,
         "sales": m.Sale.objects.filter(date=day).select_related("buyer"),
-        "receipts": m.BuyerReceipt.objects.filter(date=day).select_related("sale__buyer"),
+        "receipts": m.BuyerReceipt.objects.filter(date=day).exclude(mode=m.ADV).select_related("sale__buyer"),
         "batches": m.MillingBatch.objects.filter(date=day).select_related("variety").prefetch_related("outputs__product"),
         "expenses": m.Expense.objects.filter(date=day),
         "labour": m.LabourWork.objects.filter(date=day).select_related("labourer"),
         "deliveries": m.CMRDelivery.objects.filter(sent_on=day),
-        "cash_out": (m.FarmerPayment.objects.filter(date=day, mode="CASH").aggregate(s=Sum("amount"))["s"] or 0)
+        "cash_out": s.money_out(date=day, mode="CASH")
         + (m.Expense.objects.filter(date=day, mode="CASH").aggregate(s=Sum("amount"))["s"] or 0)
         + (m.LabourPayment.objects.filter(date=day, mode="CASH").aggregate(s=Sum("amount"))["s"] or 0),
-        "cash_in": m.BuyerReceipt.objects.filter(date=day, mode="CASH").aggregate(s=Sum("amount"))["s"] or 0,
+        "cash_in": s.money_in(date=day, mode="CASH"),
     })
 
 
@@ -724,6 +867,10 @@ def settings_view(request):
     if request.method == "POST" and form.is_valid():
         form.save()
         messages.success(request, "Settings saved.")
+        if "backup_folder" in form.changed_data:
+            m.CompanyProfile.objects.filter(pk=c.pk).update(backup_copied_at=None, backup_error="")
+            if form.cleaned_data["backup_folder"]:
+                _backup(request)
         return redirect("settings")
     backups = sorted((settings.BASE_DIR / "backups").glob("*.sqlite3"), reverse=True)[:10] \
         if (settings.BASE_DIR / "backups").exists() else []
@@ -731,6 +878,7 @@ def settings_view(request):
         "form": form, "users": User.objects.order_by("-is_active", "first_name"),
         "backups": [{"name": b.name, "size": b.stat().st_size // 1024} for b in backups],
         "role_of": {u.pk: role_of(u) for u in User.objects.all()},
+        "version": settings.VERSION,
     })
 
 
@@ -753,13 +901,22 @@ def user_form(request, pk=None):
                                               "back": "/settings/"})
 
 
+def _backup(request):
+    from . import backups
+    error = backups.copy_second(backups.make())
+    if error:
+        messages.error(request, f"Backup saved on this PC, but the second copy failed: {error}")
+    elif error is None:
+        messages.success(request, "Backup saved on this PC. Choose a folder for a second copy to be safe if this PC fails.")
+    else:
+        messages.success(request, "Backup saved on this PC and in the second folder.")
+
+
 @manager_view
 def backup_now(request):
     if request.method != "POST":
         return redirect("settings")
-    from django.core.management import call_command
-    call_command("backup")
-    messages.success(request, "Backup saved. Copy the backups folder to a pen drive or Google Drive weekly.")
+    _backup(request)
     return redirect("settings")
 
 
@@ -780,16 +937,25 @@ def lookup(request, kind):
 
 
 @staff_view
+def suggest(request, kind):
+    from .lookup import SUGGEST, suggest as words
+    if kind not in SUGGEST:
+        raise Http404
+    farmer = request.GET.get("farmer", "")
+    return JsonResponse({"results": words(kind, request.GET.get("q", ""), farmer if farmer.isdecimal() else None)})
+
+
+@staff_view
 def search(request):
     """One box to find anything: a farmer by name or phone, a slip, an invoice, a truck number."""
     from django.db.models import Q
-    from .lookup import search_buyers, search_farmers
+    from .lookup import plain, search_buyers, search_farmers
     q = request.GET.get("q", "").strip()
     res = {"farmers": [], "buyers": [], "purchases": [], "sales": [], "lots": []}
     if q:
         res["farmers"] = search_farmers(q, 10)
         res["buyers"] = search_buyers(q, 10)
-        flat = "".join(q.upper().split())
+        flat = plain(q) or q
         pq = Q(number__iexact=q) | Q(vehicle_no__icontains=flat) | Q(weighbridge_slip__iexact=q)
         if q.isdigit():
             pq |= Q(number__iexact=f"PI-{int(q):05d}")

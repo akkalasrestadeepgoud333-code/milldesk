@@ -1,5 +1,6 @@
 import re
 from decimal import Decimal
+from pathlib import Path
 
 from django import forms
 from django.conf import settings
@@ -10,6 +11,7 @@ from django.utils.html import format_html
 
 from .utils import inr
 from . import models as m
+from .lookup import SUGGEST_FIELDS, plain
 from .services import product_balance, variety_balance
 
 
@@ -50,7 +52,7 @@ class LookupWidget(forms.Widget):
 
 EMPTY_LABELS = {"broker": "No broker (direct)", "cmr_allotment": "Choose allotment", "redelivery_of": "Not a re-delivery",
                 "purchase": "Not linked to a slip", "sale": "Not linked to an invoice", "farmer": "Not for a farmer",
-                "machine": "Choose machine"}
+                "machine": "Choose machine", "from_account": "Choose account", "to_account": "Choose account"}
 
 
 class StyledForm(forms.ModelForm):
@@ -66,13 +68,30 @@ class StyledForm(forms.ModelForm):
                 f.widget.attrs.update({"inputmode": "decimal", "step": "any"})
             elif isinstance(f.widget, forms.Textarea):
                 f.widget.attrs.setdefault("rows", 3)
+            kind = SUGGEST_FIELDS.get(f"{self._meta.model.__name__}.{name}") or SUGGEST_FIELDS.get(name)
+            if kind and isinstance(f, forms.CharField):  # offers what was typed before (static/js/suggest.js)
+                f.widget.attrs.update({"data-suggest": kind, "autocomplete": "off"})
+            if name == "vehicle_no":
+                f.max_length = None  # spaces and dashes are taken out first, then the length is checked
+                f.validators = []
+                f.widget.attrs.pop("maxlength", None)
+                f.widget.attrs.update({"placeholder": "TS32T1234", "style": "text-transform:uppercase", "spellcheck": "false"})
             if name in ("phone", "alt_phone", "vendor_phone"):
                 f.widget.attrs.update({"inputmode": "tel", "autocomplete": "tel"})
             qs = getattr(f, "queryset", None)
             if qs is not None and hasattr(qs.model, "active") and not self.instance.pk:
                 f.queryset = qs.filter(active=True)
+            if name == "mode":  # "Advance adjusted" lines are made by the system, never typed
+                f.choices = m.PAY_MODE
             if isinstance(f, forms.ModelChoiceField):
                 f.empty_label = EMPTY_LABELS.get(name, f"Choose {f.label.lower()}")
+
+    def clean_vehicle_no(self):
+        """Saved one way everywhere, so the same truck is never listed twice."""
+        v = plain(self.cleaned_data.get("vehicle_no"))
+        if len(v) > 20:
+            raise forms.ValidationError("This vehicle number is too long. Check it.")
+        return v
 
 
 class FarmerForm(StyledForm):
@@ -162,8 +181,9 @@ class PurchaseForm(StyledForm):
     class Meta:
         model = m.PaddyPurchase
         fields = ["date", "source", "farmer", "cmr_allotment", "variety", "broker", "vehicle_no", "weighbridge_slip",
-                  "bags", "gross_kg", "tare_kg", "awaiting_tare", "moisture_pct", "other_deduction_kg", "rate_per_qtl",
-                  "hamali_charged", "other_charges", "buffer_days", "quality_notes"]
+                  "bags", "gross_kg", "tare_kg", "awaiting_tare", "moisture_pct", "outturn_pct", "other_deduction_kg",
+                  "rate_per_qtl", "cash_cut_pct", "hamali_charged", "lorry_rent", "lorry_from_farmer", "other_charges",
+                  "advance_cut", "buffer_days", "quality_notes"]
         widgets = {"farmer": LookupWidget("farmer", "Type name, phone, village or code", "Add as new farmer")}
 
     def __init__(self, *args, **kwargs):
@@ -172,36 +192,38 @@ class PurchaseForm(StyledForm):
         self.show_new_farmer = self.is_bound and bool(self.data.get("new_farmer_phone") or self.data.get("farmer_new"))
         self.ask_shared = self.is_bound and bool(self.data.get("new_farmer_shared"))
         self.fields["cmr_allotment"].queryset = m.CMRAllotment.objects.filter(status="OPEN")
-        self.fields["vehicle_no"].widget.attrs.update({"placeholder": "TS32T1234", "style": "text-transform:uppercase"})
         self.fields["tare_kg"].required = False  # may come later (second weighing after unloading)
+        for n in self.ZERO_IF_EMPTY:
+            self.fields[n].required = False
         if not self.instance.pk and not self.is_bound:
             # Start empty, not "0": staff type straight in without deleting a zero first.
-            for n in ("bags", "tare_kg", "moisture_pct"):
+            for n in ("bags", "tare_kg", "moisture_pct", *self.ZERO_IF_EMPTY):
                 self.fields[n].initial = None
                 self.initial.pop(n, None)
+            self.initial["cash_cut_pct"] = m.CompanyProfile.get().cash_cut_pct or None
         self.fields["bags"].required = True
         self.fields["moisture_pct"].required = True
         if not self.instance.pk:
             self.fields["buffer_days"].initial = m.CompanyProfile.get().buffer_days
 
-    def clean_vehicle_no(self):
-        return "".join((self.cleaned_data.get("vehicle_no") or "").upper().split())
+    ZERO_IF_EMPTY = ("other_deduction_kg", "cash_cut_pct", "hamali_charged", "lorry_rent", "other_charges")
 
     def _resolve_farmer(self, d):
         from .lookup import resolve_typed
+        who = "trader" if d.get("source") == "TRADER" else "farmer"
         typed = self.fields["farmer"].widget.typed
         found = None if self.fields["farmer"].widget.is_new else resolve_typed("farmer", typed)
         if found:
             d["farmer"] = found
             return
         if not typed:
-            self.add_error("farmer", "Type the farmer's name or phone number and pick them from the list.")
+            self.add_error("farmer", f"Type the {who}'s name or phone number and pick them from the list.")
             return
         phone = self.data.get("new_farmer_phone", "").strip()
         if not phone:
             self.show_new_farmer = True
-            self.add_error("new_farmer_phone", f"“{typed}” is not in the farmer list. Enter their phone number to add them, "
-                                               "or pick an existing farmer above.")
+            self.add_error("new_farmer_phone", f"“{typed}” is not in the {who} list. Enter their phone number to add them, "
+                                               "or pick an existing one above.")
             return
         try:
             phone = clean_mobile(phone)
@@ -221,11 +243,12 @@ class PurchaseForm(StyledForm):
             return
         self.new_farmer = {"name": typed.title() if typed.islower() else typed, "phone": phone,
                            "village": d.get("new_farmer_village", "").strip(),
-                           "father_name": d.get("new_farmer_father", "").strip()}
+                           "father_name": d.get("new_farmer_father", "").strip() if who == "farmer" else "",
+                           "kind": who.upper()}
 
     def clean(self):
         d = super().clean()
-        if d.get("source") == "PRIVATE":
+        if d.get("source") in m.PaddyPurchase.BOUGHT:
             if not d.get("farmer"):
                 self._resolve_farmer(d)
             if not d.get("rate_per_qtl"):
@@ -235,6 +258,9 @@ class PurchaseForm(StyledForm):
             d["farmer"] = None
             if not d.get("cmr_allotment"):
                 self.add_error("cmr_allotment", "Choose which CMR allotment this govt paddy belongs to.")
+        for n in self.ZERO_IF_EMPTY:
+            if n not in self.errors and d.get(n) is None:
+                d[n] = Decimal(0)
         g, t = d.get("gross_kg"), d.get("tare_kg") or 0
         d["tare_kg"] = t or Decimal(0)
         if t:
@@ -257,36 +283,160 @@ class PurchaseForm(StyledForm):
             return f
 
 
-class FarmerPaymentForm(StyledForm):
+class MoneyForm(StyledForm):
+    """Shared by every screen where money goes out or comes in: which account, and a number to trace it by."""
+    ACCOUNT = "from_account"
+    NEEDS_REFERENCE = True
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        field = self.fields[self.ACCOUNT]
+        self.accounts = list(m.MillAccount.objects.filter(active=True)[:2])
+        field.required = False
+        field.help_text = "Not needed for cash."
+        if len(self.accounts) == 1 and not self.instance.pk:
+            field.initial = self.accounts[0].pk
+
+    def clean(self):
+        d = super().clean()
+        if d.get("mode") == "CASH":
+            d[self.ACCOUNT] = None
+        elif d.get("mode"):
+            if self.NEEDS_REFERENCE and not d.get("reference"):
+                self.add_error("reference", "Add the UTR / cheque number so the payment can be traced later.")
+            if not d.get(self.ACCOUNT) and self.accounts and self.ACCOUNT not in self.errors and not self.instance.pk:
+                self.add_error(self.ACCOUNT, "Choose the bank account.")
+        return d
+
+
+class PayFarmerForm(MoneyForm):
+    """Money to a farmer. The account it went to is written on the payment itself."""
+    farmer = None
+
+    def clean(self):
+        d = super().clean()
+        mode, farmer = d.get("mode"), self.farmer
+        if mode == "CASH":
+            d["paid_to"] = ""
+        elif mode and "paid_to" in self.fields and not d.get("paid_to"):
+            d["paid_to"] = account_text(farmer, mode) if farmer else ""
+            if mode == "NEFT" and not d["paid_to"] and not self.instance.pk:
+                self.add_error("paid_to", "No bank details are saved for this farmer. Type the account the money went to.")
+        ref = (d.get("reference") or "").strip()
+        if ref and mode != "CASH":
+            pays = m.FarmerPayment.objects.filter(reference__iexact=ref)
+            advances = m.FarmerAdvance.objects.filter(reference__iexact=ref)
+            if farmer:
+                pays, advances = pays.exclude(purchase__farmer=farmer), advances.exclude(farmer=farmer)
+            other = pays.select_related("purchase__farmer").first() or advances.select_related("farmer").first()
+            if other:
+                who = other.purchase.farmer if isinstance(other, m.FarmerPayment) else other.farmer
+                self.add_error("reference", f"This number was already used for {who.name} on "
+                                            f"{other.date:%d %b %Y}. Check the bank statement.")
+        return d
+
+
+def account_text(farmer, mode="NEFT"):
+    """The farmer's saved account in one line, e.g. 'Ramulu, SBI, A/c 12345678901, SBIN0020731'."""
+    if mode == "UPI" and farmer.upi_id:
+        return f"UPI {farmer.upi_id}"
+    if not farmer.account_no:
+        return ""
+    return ", ".join(x for x in [farmer.account_holder or farmer.name, farmer.bank_name, f"A/c {farmer.account_no}",
+                                 farmer.ifsc] if x)[:160]
+
+
+PAID_TO_HELP = "Leave empty to use the farmer's saved account. Type here only if it went to someone else's account."
+
+
+class FarmerPaymentForm(PayFarmerForm):
     class Meta:
         model = m.FarmerPayment
-        fields = ["date", "amount", "mode", "reference", "paid_from", "notes"]
+        fields = ["date", "amount", "mode", "from_account", "reference", "paid_to", "notes"]
+        help_texts = {"paid_to": PAID_TO_HELP}
 
     def __init__(self, *args, purchase=None, farmer=None, **kwargs):
-        self.purchase = purchase
-        self.farmer = farmer or (purchase.farmer if purchase else None)
         super().__init__(*args, **kwargs)
+        self.purchase = purchase or (self.instance.purchase if self.instance.pk else None)
+        self.farmer = farmer or (self.purchase.farmer if self.purchase else None)
         if purchase and not self.instance.pk:
             self.fields["amount"].initial = purchase.balance
 
     def clean_amount(self):
         amt = self.cleaned_data["amount"]
-        if self.purchase and amt > self.purchase.balance + Decimal("0.01"):
-            raise forms.ValidationError(f"Only ₹{inr(self.purchase.balance)} is pending on this slip.")
+        if self.purchase:
+            limit = self.purchase.balance
+            if self.instance.pk:  # correcting a payment: its own old amount is free again
+                limit += m.FarmerPayment.objects.get(pk=self.instance.pk).amount
+            if amt > limit + Decimal("0.01"):
+                raise forms.ValidationError(f"Only ₹{inr(limit)} is pending on this slip.")
         return amt
 
+
+class PayNowForm(PayFarmerForm):
+    """"Paid now" on the paddy inward screen. The slip gives the date and the farmer."""
+    class Meta:
+        model = m.FarmerPayment
+        fields = ["amount", "mode", "from_account", "reference", "paid_to"]
+        labels = {"amount": "Paid now ₹"}
+        help_texts = {"amount": "Leave empty if nothing is paid now.", "paid_to": PAID_TO_HELP}
+
+    def __init__(self, *args, farmer=None, **kwargs):
+        super().__init__(*args, prefix="pay", **kwargs)
+        self.farmer = farmer
+        self.fields["mode"].initial = "CASH"
+
+
+class FarmerAdvanceForm(PayFarmerForm):
+    class Meta:
+        model = m.FarmerAdvance
+        fields = ["farmer", "date", "amount", "mode", "from_account", "reference", "paid_to", "notes"]
+        widgets = {"farmer": LookupWidget("farmer", "Type name, phone, village or code")}
+        help_texts = {"paid_to": PAID_TO_HELP}
+
     def clean(self):
-        d = super().clean()
-        if d.get("mode") in ("NEFT", "UPI", "CHEQUE") and not d.get("reference"):
-            self.add_error("reference", "Add the UTR / cheque number so the payment can be traced later.")
-        ref = (d.get("reference") or "").strip()
-        if ref and d.get("mode") != "CASH" and self.farmer:
-            other = (m.FarmerPayment.objects.filter(reference__iexact=ref).exclude(purchase__farmer=self.farmer)
-                     .select_related("purchase__farmer").first())
-            if other:
-                self.add_error("reference", f"This number was already used for {other.purchase.farmer.name} on "
-                                            f"{other.date:%d %b %Y}. Check the bank statement.")
-        return d
+        self.farmer = resolve_party(self, "farmer")
+        return super().clean()
+
+
+class BuyerAdvanceForm(MoneyForm):
+    ACCOUNT, NEEDS_REFERENCE = "to_account", False
+
+    class Meta:
+        model = m.BuyerAdvance
+        fields = ["buyer", "date", "amount", "mode", "to_account", "reference", "notes"]
+        widgets = {"buyer": LookupWidget("buyer", "Type buyer name, town or GSTIN")}
+
+    def clean(self):
+        resolve_party(self, "buyer")
+        return super().clean()
+
+
+def resolve_party(form, kind):
+    """The person picked from the list, or typed exactly without picking."""
+    from .lookup import resolve_typed
+    d = form.cleaned_data
+    if not d.get(kind):
+        found = resolve_typed(kind, form.fields[kind].widget.typed)
+        if found:
+            d[kind] = found
+            form.errors.pop(kind, None)
+    return d.get(kind)
+
+
+class MillAccountForm(StyledForm):
+    class Meta:
+        model = m.MillAccount
+        fields = ["name", "holder", "bank_name", "account_no", "ifsc", "active"]
+
+    def clean_account_no(self):
+        v = "".join((self.cleaned_data.get("account_no") or "").split())
+        if v and not v.isdigit():
+            raise forms.ValidationError("Account number should have digits only.")
+        return v
+
+    def clean_ifsc(self):
+        return (self.cleaned_data.get("ifsc") or "").upper().strip()
 
 
 class BuyerForm(StyledForm):
@@ -314,18 +464,14 @@ class SaleForm(StyledForm):
         model = m.Sale
         fields = ["date", "buyer", "sale_type", "vehicle_no", "eway_bill_no", "eway_distance_km", "transporter",
                   "lr_no", "buyer_order_no", "destination", "payment_terms", "port", "country", "shipping_bill_no",
-                  "container_no", "currency", "fx_rate", "notes"]
+                  "container_no", "currency", "fx_rate", "advance_cut", "notes"]
         widgets = {"buyer": LookupWidget("buyer", "Type buyer name, town or GSTIN", "Add as new buyer")}
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.new_buyer = None
         self.show_new_buyer = self.is_bound and any(self.data.get(k) for k in ("new_buyer_city", "new_buyer_phone", "buyer_new"))
-        self.fields["vehicle_no"].widget.attrs.update({"style": "text-transform:uppercase"})
         self.fields["buyer"].required = False  # checked in clean(): a new buyer can be added from this screen
-
-    def clean_vehicle_no(self):
-        return "".join((self.cleaned_data.get("vehicle_no") or "").upper().split())
 
     def clean(self):
         from .lookup import resolve_typed
@@ -400,10 +546,12 @@ SaleItemFormSet = inlineformset_factory(m.Sale, m.SaleItem, form=SaleItemForm, f
                                         extra=1, can_delete=True)
 
 
-class BuyerReceiptForm(StyledForm):
+class BuyerReceiptForm(MoneyForm):
+    ACCOUNT, NEEDS_REFERENCE = "to_account", False
+
     class Meta:
         model = m.BuyerReceipt
-        fields = ["date", "amount", "mode", "reference", "notes"]
+        fields = ["date", "amount", "mode", "to_account", "reference", "notes"]
 
     def __init__(self, *args, sale=None, **kwargs):
         self.sale = sale
@@ -607,6 +755,18 @@ class CompanyForm(StyledForm):
     class Meta:
         model = m.CompanyProfile
         fields = "__all__"
+
+    def clean_backup_folder(self):
+        text = self.cleaned_data["backup_folder"].strip().strip('"').strip()
+        # Checked only when changed, so an unplugged pen drive never blocks saving the other settings.
+        if text and text != self.initial.get("backup_folder"):
+            folder = Path(text)
+            if not folder.is_absolute() or not folder.is_dir():
+                raise forms.ValidationError("This folder was not found on the PC that runs MillDesk. "
+                                            "Copy its full address from File Explorer.")
+            if folder.resolve().is_relative_to(settings.BASE_DIR.resolve()):
+                raise forms.ValidationError("Choose a folder outside MillDesk, such as Google Drive or a pen drive.")
+        return text
 
 
 class VarietyForm(StyledForm):

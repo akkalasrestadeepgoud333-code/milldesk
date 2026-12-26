@@ -1,0 +1,42 @@
+{% extends "mill/base.html" %}{% load mill_tags %}
+{% block title %}Sales report{% endblock %}{% block topbar %}Sales report{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><h1>Sales report</h1><p>{{ start|date:"j M Y" }} – {{ end|date:"j M Y" }}</p></div>
+  <form class="actions" method="get">
+    <input type="date" name="from" value="{{ start|date:'Y-m-d' }}" aria-label="From" style="width:auto">
+    <input type="date" name="to" value="{{ end|date:'Y-m-d' }}" aria-label="To" style="width:auto">
+    <button class="btn btn-primary" type="submit">Show</button>
+    <button class="btn" type="button" onclick="print()">{% icon 'printer' 16 %} Print</button>
+    <a class="btn" href="?from={{ start|date:'Y-m-d' }}&to={{ end|date:'Y-m-d' }}&export=csv">{% icon 'download' 16 %} Excel</a>
+  </form>
+</div>
+<p class="segmented" style="margin-bottom:var(--space-4)">{% for x in presets %}<a href="?from={{ x.from|date:'Y-m-d' }}&to={{ x.to|date:'Y-m-d' }}" {% if x.on %}aria-current="true"{% endif %}>{{ x.label }}</a>{% endfor %}</p>
+<div class="stats">
+  <div class="stat"><div class="stat-label">Total sales</div><div class="stat-value">₹{{ r.total.billed|inr0 }}</div><div class="stat-note">{{ r.total.count }} invoice{{ r.total.count|pluralize }}{% if r.total.tax %}, incl. GST ₹{{ r.total.tax|inr0 }}{% endif %}</div></div>
+  <div class="stat"><div class="stat-label">Quantity</div><div class="stat-value">{{ r.total.qtl|qtl }} <span class="small muted">qtl</span></div></div>
+  <div class="stat"><div class="stat-label">Received</div><div class="stat-value">₹{{ r.total.received|inr0 }}</div><div class="stat-note">for these invoices, till today</div></div>
+  <div class="stat"><div class="stat-label">Pending</div><div class="stat-value">₹{{ r.total.pending|inr0 }}</div></div>
+</div>
+{% if r.invoices %}
+<div class="grid grid-2">
+  <section class="card card-flush"><div class="card-head"><h2>By product</h2></div>
+    <div class="table-wrap" style="margin-top:var(--space-2)"><table class="data">
+      <thead><tr><th>Product</th><th class="r">Bags</th><th class="qtl">Qtl</th><th class="money">Avg rate</th><th class="money">Amount</th></tr></thead>
+      <tbody>{% for x in r.products %}<tr><td>{{ x.product }}</td><td class="r">{{ x.bags|default:"—" }}</td><td class="qtl">{{ x.qtl|qtl }}</td><td class="money">₹{{ x.avg|inr0 }}</td><td class="money">₹{{ x.amount|inr0 }}</td></tr>{% endfor %}</tbody>
+      <tfoot><tr><td colspan="2">Total{% if r.total.tax %} before GST{% endif %}</td><td class="qtl">{{ r.total.qtl|qtl }}</td><td></td><td class="money">₹{{ r.total.taxable|inr0 }}</td></tr></tfoot>
+    </table></div></section>
+  <section class="card card-flush"><div class="card-head"><h2>By buyer</h2></div>
+    <div class="table-wrap" style="margin-top:var(--space-2)"><table class="data">
+      <thead><tr><th>Buyer</th><th class="qtl">Qtl</th><th class="money">Billed</th><th class="money">Received</th><th class="money">Pending</th></tr></thead>
+      <tbody>{% for x in r.buyers %}<tr><td><a href="{{ x.buyer.get_absolute_url }}">{{ x.buyer }}</a><div class="small muted">{{ x.count }} invoice{{ x.count|pluralize }}</div></td><td class="qtl">{{ x.qtl|qtl }}</td><td class="money">₹{{ x.billed|inr0 }}</td><td class="money">₹{{ x.received|inr0 }}</td><td class="money">{% if x.pending %}₹{{ x.pending|inr0 }}{% else %}—{% endif %}</td></tr>{% endfor %}</tbody>
+      <tfoot><tr><td>Total</td><td class="qtl">{{ r.total.qtl|qtl }}</td><td class="money">₹{{ r.total.billed|inr0 }}</td><td class="money">₹{{ r.total.received|inr0 }}</td><td class="money">₹{{ r.total.pending|inr0 }}</td></tr></tfoot>
+    </table></div></section>
+</div>
+<section class="card card-flush" style="margin-top:var(--space-5)"><div class="card-head"><h2>Invoices</h2></div>
+  <div class="table-wrap" style="margin-top:var(--space-2)"><table class="data">
+    <thead><tr><th>No.</th><th>Date</th><th>Buyer</th><th class="qtl">Qtl</th><th class="money">Total</th><th class="money">Received</th><th class="money">Pending</th><th>Status</th></tr></thead>
+    <tbody>{% for x in r.invoices %}<tr class="link" data-href="{{ x.get_absolute_url }}"><td><a class="row-link" href="{{ x.get_absolute_url }}">{{ x.number }}</a></td><td>{{ x.date|date:"j M Y" }}</td><td>{{ x.buyer }}</td><td class="qtl">{{ x.qtl|qtl }}</td><td class="money">₹{{ x.grand_total|inr0 }}</td><td class="money">₹{{ x.received|inr0 }}</td><td class="money">{% if x.balance %}₹{{ x.balance|inr0 }}{% else %}—{% endif %}</td><td>{% badge x.status %}</td></tr>{% endfor %}</tbody>
+  </table></div></section>
+{% else %}<div class="card empty"><strong>No sales in this period</strong>Choose other dates above.</div>{% endif %}
+{% endblock %}

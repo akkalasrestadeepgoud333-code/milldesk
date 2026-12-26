@@ -73,6 +73,9 @@
       <dt>GST</dt><dd>₹<span id="t-tax">0</span></dd>
       <dt class="total">Total</dt><dd class="total">₹<span id="t-total">0</span></dd>
     </dl>
+    <div id="adv-set" hidden style="margin-top:var(--space-4)">{% include "mill/_fields.html" with fields=form|pick:"advance_cut" %}
+      <p class="small muted">Advance with us: ₹<span id="t-has">0</span></p>
+      <dl style="margin-top:var(--space-2)"><dt class="total">Balance to collect</dt><dd class="total">₹<span id="t-bal">0</span></dd></dl></div>
     <p class="small muted" id="t-doc" style="margin-top:var(--space-3)">Prints as Bill of Supply</p>
     <div style="display:grid;gap:var(--space-2);margin-top:var(--space-5)">
       {% if not obj and has_gang %}<label class="field check" style="padding:0 0 var(--space-2)"><input type="checkbox" name="add_hamali" value="1" checked> Add loading hamali for the bags to the labour book</label>{% endif %}
@@ -88,6 +91,13 @@
 <script>
 (() => {
   const P = JSON.parse(document.getElementById('products').textContent);
+  let ADV = {{ advance|stringformat:"s" }}; const PAID = {% if obj %}{{ obj.real_received|stringformat:"s" }}{% else %}0{% endif %};
+  // The advance fills itself in until staff type their own amount. Emptying the box makes it automatic again.
+  const advBox = document.getElementsByName('advance_cut')[0]; let advAuto = advBox.value === '';
+  advBox.addEventListener('input', () => { advAuto = false; });
+  advBox.addEventListener('change', () => { if (advBox.value === '') { advAuto = true; calc(); } });
+  document.getElementById('sform').addEventListener('submit', () => { if (advAuto) advBox.value = ''; });
+  const setAdv = n => { ADV = n; advAuto = true; calc(); };
   const tbody = document.querySelector('#items tbody'), total = document.getElementById('id_items-TOTAL_FORMS');
   const f = (n, d = 2) => n.toLocaleString('en-IN', {minimumFractionDigits: d, maximumFractionDigits: d});
   const num = el => parseFloat(el?.value) || 0;
@@ -116,6 +126,11 @@
     });
     document.getElementById('t-qtl').textContent = f(q, 3); document.getElementById('t-amt').textContent = f(a);
     document.getElementById('t-tax').textContent = f(t); document.getElementById('t-total').textContent = f(a + t);
+    const most = Math.max(Math.min(ADV, a + t - PAID), 0);
+    if (advAuto) advBox.value = most ? most.toFixed(2) : '';
+    document.getElementById('adv-set').hidden = !ADV && !advBox.value;
+    document.getElementById('t-has').textContent = f(ADV);
+    document.getElementById('t-bal').textContent = f(a + t - PAID - Math.min(num(advBox), a + t));
     document.getElementById('t-doc').textContent = t > 0 ? 'Prints as Tax Invoice' : 'Prints as Bill of Supply (no GST)';
   }
   document.getElementById('add-row').addEventListener('click', () => {
@@ -128,9 +143,9 @@
   const type = document.getElementsByName('sale_type')[0], exp = document.getElementById('export-set');
   const toggle = () => exp.hidden = type.value !== 'EXPORT'; type.addEventListener('change', toggle); toggle();
   const buyerBox = document.querySelector('#f-buyer .lookup'), newBuyer = document.getElementById('new-buyer');
-  buyerBox.addEventListener('lookup:select', () => { newBuyer.hidden = true; });
-  buyerBox.addEventListener('lookup:clear', () => { newBuyer.hidden = true; });
-  buyerBox.addEventListener('lookup:new', e => { newBuyer.hidden = false; if (e.detail.named) document.getElementsByName('new_buyer_city')[0].focus(); });
+  buyerBox.addEventListener('lookup:select', e => { newBuyer.hidden = true; setAdv(parseFloat(e.detail.advance) || 0); });
+  buyerBox.addEventListener('lookup:clear', () => { newBuyer.hidden = true; setAdv(0); });
+  buyerBox.addEventListener('lookup:new', e => { newBuyer.hidden = false; setAdv(0); if (e.detail.named) document.getElementsByName('new_buyer_city')[0].focus(); });
   document.getElementById('sform').addEventListener('input', calc); calc();
 })();
 </script>

@@ -40,7 +40,7 @@
     </div></section>
   <section class="card card-flush"><div class="card-head"><h2>Payments received</h2></div>
     {% if receipts %}<div class="table-wrap" style="margin-top:var(--space-2)"><table class="data"><tbody>
-      {% for r in receipts %}<tr><td>{{ r.date|date:"j M Y" }}</td><td>{{ r.get_mode_display }} {{ r.reference }}</td><td class="money">₹{{ r.amount|inr }}</td></tr>{% endfor %}
+      {% for r in receipts %}<tr><td>{{ r.date|date:"j M Y" }}</td><td>{{ r.get_mode_display }} {{ r.reference }}{% if r.to_account %}<div class="small muted">in {{ r.to_account }}</div>{% endif %}</td><td class="money">₹{{ r.amount|inr }}</td></tr>{% endfor %}
     </tbody></table></div>{% else %}<div class="empty">Nothing received yet.</div>{% endif %}</section>
 </div>
 {% endblock %}
